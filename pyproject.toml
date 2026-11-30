@@ -1,0 +1,23 @@
+[project]
+name = "s2gui"
+version = "0.1.0"
+description = "S2G (Script to GUI): run any Python tool without the terminal"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["pyflakes>=3.0"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+s2g-analyze = "s2gui.analyzer.__main__:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["s2gui*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
