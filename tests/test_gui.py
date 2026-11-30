@@ -204,3 +204,73 @@ def test_constants_form(win):
     assert ed["INPUT_FILE"].value() == "contacts.xlsx"   # current value shown
     assert ed["SEND_EMAILS"].value() is False
     shot(win, "11_constants")
+
+
+# ---------------------------------------------------------------- polish pass
+def test_long_form_folds_extras(win):
+    win.open_script(str(S / "many_options.py"))
+    form = win.script.form
+    assert form.more_button is not None
+    assert not form.expanded()
+    # essentials stay visible, defaults are tucked away
+    assert "target_ip" not in form.advanced
+    assert "output" not in form.advanced
+    assert {"mdns_timeout", "ble_timeout", "format", "verbose", "active"} <= form.advanced
+    assert not form.editors["mdns_timeout"].isVisibleTo(win)
+    shot(win, "20_folded")
+    form.more_button.click()
+    assert form.expanded() and form.editors["mdns_timeout"].isVisibleTo(win)
+    shot(win, "21_expanded")
+    form.more_button.click()
+    # a validation error inside the fold opens it
+    form.highlight({"max_hosts"})
+    assert form.expanded()
+
+
+def test_saved_advanced_values_open_fold(win):
+    win.open_script(str(S / "many_options.py"))
+    win.script.form.set_values({"target_ip": "10.0.0.1", "format": "text"})  # same as default
+    assert not win.script.form.expanded()
+    win.script.form.set_values({"format": "json"})
+    assert win.script.form.expanded()
+
+
+def test_short_form_not_folded(win):
+    win.open_script(str(S / "clean_argparse.py"))
+    assert win.script.form.more_button is None
+
+
+def test_labels_keep_acronyms(win):
+    win.open_script(str(S / "many_options.py"))
+    labels = {f.name: f.label for f in win.script.report.inputs}
+    assert labels["mdns_timeout"] == "mDNS timeout"
+    assert labels["ble_timeout"] == "BLE timeout"
+    assert labels["from_json"] == "From JSON"
+    assert labels["target_ip"] == "Target IP"
+    assert labels["no_oui"] == "No OUI"
+
+
+def test_save_output_only_script_text(win, tmp_path):
+    win.open_script(str(S / "many_options.py"))
+    win.script.form.editors["target_ip"].set_value("192.168.1.0/24")
+    win.script.run_btn.click()
+    assert pump(lambda: finished(win))
+    rv = win.runner
+    assert rv.save_btn.isEnabled()
+    text = rv.script_text()
+    assert "Audited 192.168.1.0/24 (passive)" in text
+    assert "scan 3/3" in text and "scan 1/3" not in text   # progress redraws collapsed
+    assert "Preparing" not in text and "─" * 10 not in text  # no setup lines
+    assert rv.default_save_name().startswith("many_options-output-")
+    out = tmp_path / "saved.txt"
+    rv.save_output(str(out))
+    assert out.read_text() == text
+    shot(win, "22_done_with_save")
+
+
+def test_console_carriage_returns(app):
+    from s2gui.gui.run_view import Console
+    c = Console()
+    for chunk in ["scan 1/3\r", "scan 2/3\r", "scan 3/3\r", "\n", "done\n"]:
+        c.write(chunk)
+    assert c.toPlainText() == "scan 3/3\ndone\n"

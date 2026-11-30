@@ -334,7 +334,7 @@ class MainWindow(QMainWindow):
         self.bridge.start()
 
     def _finished(self, res) -> None:
-        self.runner.console.write(self.runner.errfilter.flush(), "err")
+        self.runner.flush_errors()
         notes = "<br><br>".join(getattr(self, "_pending_notes", []))
         details = res.errors
         if res.stopped_by_user:

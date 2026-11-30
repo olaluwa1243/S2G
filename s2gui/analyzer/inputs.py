@@ -40,9 +40,30 @@ def guess_widget(name: str, value_type: str = "str", choices=None, help_text: st
     return "text"
 
 
+ACRONYMS = {
+    "ip": "IP", "ips": "IPs", "ipv4": "IPv4", "ipv6": "IPv6", "url": "URL", "urls": "URLs",
+    "uri": "URI", "api": "API", "json": "JSON", "csv": "CSV", "xml": "XML", "yaml": "YAML",
+    "html": "HTML", "http": "HTTP", "https": "HTTPS", "pdf": "PDF", "id": "ID", "ids": "IDs",
+    "ble": "BLE", "mdns": "mDNS", "dns": "DNS", "tcp": "TCP", "udp": "UDP", "ssl": "SSL",
+    "tls": "TLS", "ssh": "SSH", "ftp": "FTP", "mac": "MAC", "oui": "OUI", "cidr": "CIDR",
+    "lan": "LAN", "wifi": "Wi-Fi", "iot": "IoT", "usb": "USB", "cpu": "CPU", "gpu": "GPU",
+    "ai": "AI", "llm": "LLM", "sql": "SQL", "db": "DB", "os": "OS", "fps": "FPS", "dpi": "DPI",
+    "utc": "UTC", "uuid": "UUID", "jwt": "JWT", "smtp": "SMTP", "rss": "RSS", "gif": "GIF",
+    "jpg": "JPG", "jpeg": "JPEG", "png": "PNG", "mp3": "MP3", "mp4": "MP4", "ocr": "OCR",
+    "vpn": "VPN", "gps": "GPS", "sms": "SMS", "otp": "OTP", "pin": "PIN", "qr": "QR",
+}
+
+
 def _labelize(name: str) -> str:
-    name = name.lstrip("-").replace("-", " ").replace("_", " ").strip()
-    return name[:1].upper() + name[1:] if name else "Value"
+    """input_folder -> "Input folder", mdns_timeout -> "mDNS timeout", from_json -> "From JSON"."""
+    words = name.lstrip("-").replace("-", " ").replace("_", " ").split()
+    if not words:
+        return "Value"
+    out = [ACRONYMS.get(w.lower(), w.lower()) for w in words]
+    first = out[0]
+    if first == first.lower():
+        out[0] = first[:1].upper() + first[1:]
+    return " ".join(out)
 
 
 def _type_of(node: Optional[ast.AST], aliases) -> str:

@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import re
+import time
+from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor, QFont, QTextCharFormat, QTextCursor
-from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit,
+from PySide6.QtWidgets import (QApplication, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit,
                                QPushButton, QVBoxLayout, QWidget)
 
 from ..runner import StderrFilter
@@ -24,6 +26,11 @@ class Console(QPlainTextEdit):
         f.setStyleHint(QFont.StyleHint.Monospace)
         self.setFont(f)
         self.setMaximumBlockCount(20000)  # keep memory in check on chatty scripts
+        self._cr_pending = False
+
+    def clear(self) -> None:
+        super().clear()
+        self._cr_pending = False
 
     def write(self, text: str, kind: str = "out") -> None:
         cur = self.textCursor()
@@ -31,14 +38,18 @@ class Console(QPlainTextEdit):
         fmt = QTextCharFormat()
         if COLORS.get(kind):
             fmt.setForeground(QColor(COLORS[kind]))
-        # carriage returns (progress bars) overwrite the current line
-        parts = text.split("\r")
-        for i, part in enumerate(parts):
+        # carriage returns (progress bars): like a terminal, \r only moves to the
+        # start of the line; the old text is replaced once new text arrives.
+        for i, part in enumerate(text.split("\r")):
             if i > 0:
+                self._cr_pending = True
+            if not part:
+                continue
+            if self._cr_pending and not part.startswith("\n"):
                 cur.movePosition(QTextCursor.MoveOperation.StartOfBlock, QTextCursor.MoveMode.KeepAnchor)
                 cur.removeSelectedText()
-            if part:
-                cur.insertText(part, fmt)
+            self._cr_pending = False
+            cur.insertText(part, fmt)
         self.setTextCursor(cur)
         self.ensureCursorVisible()
 
@@ -120,7 +131,11 @@ class RunView(QWidget):
         self.install_btn.hide()
         self.install_btn.clicked.connect(lambda: self.install_clicked.emit(self.install_btn.property("pkg")))
         self.copy_btn = QPushButton("Copy output")
-        self.copy_btn.clicked.connect(lambda: QApplication.clipboard().setText(self.console.toPlainText()))
+        self.copy_btn.setToolTip("Copies what the script printed (not the setup steps)")
+        self.copy_btn.clicked.connect(lambda: QApplication.clipboard().setText(self.script_text()))
+        self.save_btn = QPushButton("Save output…")
+        self.save_btn.setToolTip("Save what the script printed to a text file")
+        self.save_btn.clicked.connect(self._save_dialog)
         self.stop_btn = QPushButton("■ Stop")
         self.stop_btn.setStyleSheet("QPushButton { background: #d9534f; color: white; padding: 6px 18px; }"
                                     "QPushButton:disabled { background: #888; }")
@@ -132,15 +147,20 @@ class RunView(QWidget):
         row.addWidget(self.install_btn)
         row.addStretch()
         row.addWidget(self.copy_btn)
+        row.addWidget(self.save_btn)
         row.addWidget(self.stop_btn)
         row.addWidget(self.again_btn)
         lay.addLayout(row)
 
         self.errfilter = StderrFilter()
+        self.transcript: list[str] = []
+        self.script_name = "script"
 
     # ---------------------------------------------------------------- states
     def reset(self, title: str) -> None:
         self.title.setText(title)
+        self.script_name = Path(title).stem or "script"
+        self.transcript = []
         self.command.clear()
         self.console.clear()
         self.banner.hide()
@@ -159,6 +179,7 @@ class RunView(QWidget):
         labels = {"setup": "⏳ Preparing…", "running": "🟢 Running", "done": ""}
         self.status.setText(labels.get(phase, ""))
         busy = phase in ("setup", "running")
+        self.save_btn.setEnabled(phase != "setup")
         self.stop_btn.setEnabled(phase == "running")
         self.again_btn.setEnabled(not busy)
         self.back_btn.setEnabled(not busy)
@@ -172,6 +193,7 @@ class RunView(QWidget):
             held = self.errfilter.take_pending()  # e.g. getpass() prompt on stderr
             if held:
                 self.console.write(held, "err")
+                self.transcript.append(held)
             p = prompt.strip() or "Script is waiting for input"
             self.prompt.setText(f"❓ {p[:80]}")
             secret = bool(_SECRET.search(p))
@@ -195,7 +217,40 @@ class RunView(QWidget):
             text = self.errfilter.feed(text)
             if not text:
                 return
+        self.transcript.append(text)
         self.console.write(text, stream)
+
+    def flush_errors(self) -> None:
+        """Release whatever the stderr filter was still holding (end of run)."""
+        rest = self.errfilter.flush()
+        if rest:
+            self.transcript.append(rest)
+            self.console.write(rest, "err")
+
+    def script_text(self) -> str:
+        """Only what the script itself printed, with progress-bar redraws collapsed."""
+        lines = []
+        for line in "".join(self.transcript).split("\n"):
+            parts = [seg for seg in line.split("\r") if seg]
+            lines.append(parts[-1] if parts else "")
+        return "\n".join(lines)
+
+    def default_save_name(self) -> str:
+        return f"{self.script_name}-output-{time.strftime('%Y%m%d-%H%M')}.txt"
+
+    def save_output(self, path: str) -> None:
+        Path(path).write_text(self.script_text(), encoding="utf-8")
+
+    def _save_dialog(self) -> None:
+        start = str(Path.home() / self.default_save_name())
+        path, _ = QFileDialog.getSaveFileName(self, "Save output", start, "Text files (*.txt);;All files (*)")
+        if not path:
+            return
+        try:
+            self.save_output(path)
+            self.status.setText(f"💾 Saved to {Path(path).name}")
+        except OSError as e:
+            self.status.setText(f"⚠️ Couldn't save: {e.strerror or e}")
 
     def show_result(self, kind: str, headline: str, body: str = "", details: str = "") -> None:
         """kind: good | bad | stopped | warn"""

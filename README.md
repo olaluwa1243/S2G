@@ -21,11 +21,16 @@ s2g install-launcher             # add S2G to your app menu + right-click "Open 
 2. **Script screen:** health report on the left (risk, problems, what gets installed),
    auto-generated form on the right (text, numbers, dropdowns, checkboxes, file/folder pickers,
    masked password boxes). Required fields are marked `*` and highlighted if empty.
+   Long forms keep the essentials up top and tuck options that already have a default under
+   "More options" (it opens by itself if you saved custom values there or one of them has an error).
+   Labels keep acronyms readable: `--mdns-timeout` shows as "mDNS timeout".
    High/critical-risk scripts need a "I trust this" tick before Run unlocks. Values are remembered per script.
 3. **Run screen:** clean setup progress, live output, an input bar that appears only when the
    script asks something (masked for passwords/PINs), Stop button, and a result banner.
    Crashes show a plain-English explanation first, with the raw error behind "Show technical details".
    If a module is missing, one click installs it and runs again.
+   "Copy output" and "Save output…" grab only what the script printed (no setup lines), with
+   progress-bar redraws collapsed to their final state.
 
 ### Try it
 

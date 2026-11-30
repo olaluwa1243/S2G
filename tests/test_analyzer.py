@@ -125,3 +125,13 @@ def test_typosquat():
 def test_clean_script_is_quiet():
     r = analyze(S / "clean_argparse.py")
     assert r.security == [] and r.bugs == []
+
+
+def test_labels_are_acronym_aware():
+    from s2gui.analyzer.inputs import _labelize as L
+    assert L("--mdns-timeout") == "mDNS timeout"
+    assert L("from_json") == "From JSON"
+    assert L("api_key") == "API key"
+    assert L("OUTPUT_DIR") == "Output dir"
+    assert L("input_folder") == "Input folder"
+    assert L("") == "Value"
