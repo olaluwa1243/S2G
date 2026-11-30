@@ -6,7 +6,7 @@ import re
 import sys
 from pathlib import Path
 
-from .astutil import build_import_map, literal, resolve
+from .astutil import build_import_map, literal, parent, resolve
 from .report import Dependency, Finding
 
 # Import names that don't match their pip package name.
@@ -26,7 +26,35 @@ IMPORT_TO_PIP = {
     "multipart": "python-multipart", "jose": "python-jose", "Bio": "biopython", "tensorflow": "tensorflow",
     "torch": "torch", "playwright": "playwright", "selenium": "selenium", "kivy": "Kivy",
     "pygame": "pygame", "customtkinter": "customtkinter", "pyautogui": "PyAutoGUI", "nacl": "PyNaCl",
+    "dns": "dnspython", "whois": "python-whois", "nmap": "python-nmap", "git": "GitPython",
+    "Image": "Pillow", "html5lib": "html5lib",
 }
+
+# Python 2 standard library names. Dual-version scripts import them in a branch Python 3 skips;
+# they are not pip packages (pip install urlparse fails or installs junk).
+PY2_STDLIB = {"urlparse", "urllib2", "ConfigParser", "Queue", "StringIO", "cStringIO", "cPickle",
+              "httplib", "HTMLParser", "cookielib", "Cookie", "Tkinter", "tkMessageBox", "tkFileDialog",
+              "SocketServer", "__builtin__", "commands", "thread", "dummy_thread", "xmlrpclib",
+              "SimpleHTTPServer", "BaseHTTPServer", "robotparser", "htmlentitydefs", "md5", "sha",
+              "exceptions", "sets", "copy_reg", "anydbm", "dbhash", "whichdb", "repr", "UserDict"}
+
+_OTHER_OS = re.compile(r"win|\bnt\b|windows|darwin|\bmac|cygwin|msys", re.I)
+
+
+def _other_os_only(node: ast.AST) -> bool:
+    """True if this import only runs on Windows/macOS: inside `if is_windows:` /
+    `if sys.platform == "win32":` / `if os.name == "nt":` (the if-branch, not the else)."""
+    child, p = node, parent(node)
+    while p is not None and not isinstance(p, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Module)):
+        if isinstance(p, ast.If) and child in p.body:
+            try:
+                test = ast.unparse(p.test)
+            except Exception:
+                test = ""
+            if _OTHER_OS.search(test) and not re.search(r"\bnot\b|!=", test):
+                return True
+        child, p = p, parent(p)
+    return False
 
 # pip package -> system program it needs (pip can't install these).
 PKG_NEEDS_TOOL = {
@@ -175,6 +203,8 @@ def detect(tree: ast.Module, script: Path) -> tuple[list[Dependency], list[str],
 
     roots: dict[str, None] = {}
     for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)) and _other_os_only(node):
+            continue  # only needed on Windows/macOS
         if isinstance(node, ast.Import):
             for a in node.names:
                 roots[a.name] = None
@@ -190,7 +220,7 @@ def detect(tree: ast.Module, script: Path) -> tuple[list[Dependency], list[str],
         if key in seen:
             continue
         seen.add(key)
-        if root in stdlib:
+        if root in stdlib or root in PY2_STDLIB:
             deps.append(Dependency(root, None, "stdlib"))
         elif root in local:
             deps.append(Dependency(root, None, "local", "part of the same project"))
@@ -201,6 +231,9 @@ def detect(tree: ast.Module, script: Path) -> tuple[list[Dependency], list[str],
     def norm(n: str) -> str:
         return re.sub(r"[-_.]+", "-", n).lower()
     for pkg in (_read_requirements(script) if script.exists() else []):
+        if pkg in stdlib or pkg.lower() in {"argparse", "typing", "enum34", "dataclasses",
+                                            "futures", "pathlib", "asyncio", "uuid", "json"}:
+            continue  # old backports of things Python 3 already has
         if not any(d.pip_name and norm(d.pip_name) == norm(pkg) for d in deps):
             deps.append(Dependency(pkg, pkg, "third-party", "from the project's requirements"))
 

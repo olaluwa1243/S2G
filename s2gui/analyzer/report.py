@@ -30,6 +30,8 @@ class InputField:
     line: Optional[int] = None
     group: Optional[str] = None    # argparse mutually exclusive group id (only one may be used)
     flag_map: Optional[dict] = None  # flagchoice: shown choice -> CLI flag to pass
+    repeat: bool = False           # action="append": pass the flag once per value (-u a -u b)
+    section: Optional[str] = None  # the option group it was declared in ("Request", "Output"...)
 
 
 # ---------- Findings (bugs + security) ----------

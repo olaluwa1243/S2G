@@ -1,7 +1,7 @@
 """Detects what a script needs from the user and how to ask for it.
 
 Supported, in priority order:
-  argparse, click, typer, sys.argv, input() prompts, editable top-level constants.
+  argparse, optparse, click, typer, sys.argv, input() prompts, editable top-level constants.
 Also flags scripts that already have their own GUI.
 """
 from __future__ import annotations
@@ -16,9 +16,16 @@ from .report import InputField
 GUI_LIBS = {"tkinter", "PyQt5", "PyQt6", "PySide2", "PySide6", "wx", "kivy",
             "pygame", "customtkinter", "flet", "dearpygui", "streamlit", "gradio"}
 
+# A field's NAME is a strong hint; its help text only counts when it says so plainly.
 _FILE_WORDS = re.compile(r"(file|path|input|output|csv|json|txt|image|img|photo|pdf|video|audio|src|dest)", re.I)
-_DIR_WORDS = re.compile(r"(dir|folder|directory)", re.I)
-_SECRET_WORDS = re.compile(r"(password|passwd|token|secret|api[_-]?key)", re.I)
+_DIR_WORDS = re.compile(r"(^|[_\s])(dir|folder|directory|outdir|tmpdir)($|[_\s])|(dir|folder)$", re.I)
+_HELP_FILE = re.compile(r"\b(file|filename|file name|path to)\b", re.I)
+_HELP_DIR = re.compile(r"\b(folder|directory)\b", re.I)
+_SECRET_WORDS = re.compile(r"(password|passwd|passphrase|token|secret|api[_-]?key|cred|creds|credentials)$|"
+                           r"(password|passwd|secret|api[_-]?key)", re.I)
+# "csv_delimiter", "dump_format", "file_log_level": about a file, but not a file
+_NOT_A_PATH = re.compile(r"(format|fmt|level|delim|del$|sep|separator|mode|type|encoding|charset|count|"
+                         r"size|limit|max|min|ext|extension|name_?only|method|url|uri|depth|status)", re.I)
 
 _TYPE_NAMES = {"int": "int", "float": "float", "str": "str", "bool": "bool"}
 
@@ -48,14 +55,29 @@ def guess_widget(name: str, value_type: str = "str", choices=None, help_text: st
         return "number"
     if name.lower() in _KIND_NAMES:
         return "text"  # "type of enumeration (... using a dictionary file)" is a mode, not a path
-    # long help texts mention files in passing; only short ones are a reliable hint
-    hay = f"{name} {help_text}" if len(help_text) <= 120 else name
-    if _SECRET_WORDS.search(hay):
+    key = "_".join(_unglue(w) for w in _split_camel(name).replace("-", " ").replace("_", " ").split())
+    key = key.replace(" ", "_").lower()
+    if _SECRET_WORDS.search(key) and not re.search(r"(url|method|data|retries|file|header)", key):
         return "password"
-    if _DIR_WORDS.search(hay):
-        return "folder"
-    if _FILE_WORDS.search(hay):
+    # a help text only hints a secret for one-letter names (-p "Password for the admin user")
+    if len(name) <= 2 and re.search(r"\b(password|passphrase|api key|secret)\b", help_text, re.I):
+        return "password"
+    if re.search(r"(file|filename|path)$", key) and not re.search(r"(tmp|temp)_?path$", key):
         return "file"
+    if re.search(r"(^|_)(dir|folder|directory|path)$|(tmp|temp)_?path$", key):
+        return "folder"
+    if _NOT_A_PATH.search(key):
+        return "text"
+    if _DIR_WORDS.search(key):
+        return "folder"
+    if _FILE_WORDS.search(key):
+        return "file"
+    # long help texts mention files in passing; only short, plain ones are a reliable hint
+    if help_text and len(help_text) <= 120:
+        if _HELP_FILE.search(help_text):
+            return "file"
+        if _HELP_DIR.search(help_text):
+            return "folder"
     return "text"
 
 
@@ -85,7 +107,65 @@ ACRONYMS = {
     "utc": "UTC", "uuid": "UUID", "jwt": "JWT", "smtp": "SMTP", "rss": "RSS", "gif": "GIF",
     "jpg": "JPG", "jpeg": "JPEG", "png": "PNG", "mp3": "MP3", "mp4": "MP4", "ocr": "OCR",
     "vpn": "VPN", "gps": "GPS", "sms": "SMS", "otp": "OTP", "pin": "PIN", "qr": "QR",
+    "csrf": "CSRF", "xss": "XSS", "waf": "WAF", "dbms": "DBMS", "oob": "OOB", "har": "HAR",
+    "openapi": "OpenAPI", "graphql": "GraphQL", "nosql": "NoSQL", "ldap": "LDAP", "xxe": "XXE",
+    "ssti": "SSTI", "nsfw": "NSFW", "xlsx": "XLSX", "msf": "MSF", "smb": "SMB", "cidr": "CIDR",
+    "nmap": "Nmap", "jsonl": "JSONL", "ua": "UA", "tor": "Tor",
 }
+
+
+def _split_camel(name: str) -> str:
+    """getPasswordHashes -> get Password Hashes, HTTPProxy -> HTTP Proxy."""
+    name = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", name)
+    return re.sub(r"(?<=[A-Z])(?=[A-Z][a-z])", " ", name)
+
+
+# Words options are glued from ("folderoutput", "printall", "dumpformat"). Only used when the
+# whole name splits cleanly into these, so a real word is never chopped up.
+_VOCAB = set("""
+all any api args auth batch browse cache check color colour config cookie count crawl csv data
+db debug delay depth dir dns domain dump enable engine engines exclude export file files filter
+folder force format found from header headers help host ignore include input ip json key keep
+level limit list local log login max method min mode name no not only out output page pages pass
+path port ports print proxy query quiet random raw recursive report request response retries
+retry save scan search session site sites size skip sleep source start status stop subdomain
+subdomains tag target text thread threads time timeout token tor txt update url urls user
+username users verbose version wait word wordlist workers write xlsx
+password passwd passphrase keyword hostname filename pathname wordlists timestamp database
+""".split())
+
+
+def _unglue(word: str) -> str:
+    """'folderoutput' -> 'folder output'; anything that doesn't split cleanly stays as it is."""
+    w = word.lower()
+    if len(w) < 7 or not w.isalpha() or w in _VOCAB:
+        return word
+    best: dict[int, list[str]] = {0: []}
+    for i in range(1, len(w) + 1):
+        for j in range(max(0, i - 12), i - 1):
+            if j in best and w[j:i] in _VOCAB:
+                cand = best[j] + [w[j:i]]
+                if i not in best or len(cand) < len(best[i]):
+                    best[i] = cand
+    parts = best.get(len(w))
+    return " ".join(parts) if parts and len(parts) > 1 else word
+
+
+def _flag_label(dest: str, flag: Optional[str]) -> str:
+    """The label people should see. The long flag is what the tool's docs and users call it
+    (--passwords), the dest is an internal variable name (getPasswordHashes)."""
+    def words(x: str) -> list[str]:
+        return " ".join(_unglue(w) for w in _split_camel(x).replace("-", " ").replace("_", " ").split()).split()
+
+    long_name = flag[2:] if flag and flag.startswith("--") else ""
+    if len(long_name) < 3:
+        return _labelize(" ".join(words(dest)))
+    fw, dw = words(long_name), words(dest)
+    # dest that just adds words to the flag is the better label: --json / json_file -> "JSON file"
+    lower_d = [w.lower() for w in dw]
+    if len(dw) > len(fw) and all(w.lower() in lower_d for w in fw):
+        return _labelize(" ".join(dw))
+    return _labelize(" ".join(fw))
 
 
 def _labelize(name: str) -> str:
@@ -157,6 +237,7 @@ def _argparse(tree: ast.AST, aliases) -> list[InputField]:
     fields: list[InputField] = []
     pos = 0
     groups = _mutex_groups(tree)
+    sections = _sections(tree, "add_argument_group")
     for node in ast.walk(tree):
         if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                 and node.func.attr == "add_argument"):
@@ -177,18 +258,24 @@ def _argparse(tree: ast.AST, aliases) -> list[InputField]:
 
         if action in ("help", "version"):
             continue
+        type_node = kwarg(node, "type")
         if action in ("store_true", "store_false"):
             vtype = "bool"
             default = action == "store_false" if default is None else default
             required = False
         elif action == "count":
             vtype = "int"
+        elif nargs == "?" and isinstance(default, bool) and type_node is None and not positional:
+            vtype = "bool"  # -b with nargs='?', default=False: an on/off switch that may take a value
+            required = False
         else:
-            vtype = _type_of(kwarg(node, "type"), aliases)
+            vtype = _type_of(type_node, aliases)
+            if vtype == "str" and type(default) in (int, float) and not choices:
+                vtype = type(default).__name__  # type=check_timeout, default=60 -> a number
 
         widget = "file" if vtype == "path" else guess_widget(dest, vtype, choices, help_text)
-        label = _labelize(dest)
-        if len(dest) <= 2 and not positional:
+        label = _labelize(dest) if positional else _flag_label(dest, flag)
+        if len(dest) <= 2 and not positional and not (flag or "").startswith("--"):
             label = _short_label(flag or names[0], help_text) or label
         fields.append(InputField(
             name=dest, label=label, source="argparse", widget=widget,
@@ -196,15 +283,97 @@ def _argparse(tree: ast.AST, aliases) -> list[InputField]:
             choices=list(choices) if isinstance(choices, (list, tuple, set)) else None,
             help=help_text, flag=None if positional else flag,
             position=pos if positional else None,
-            multiple=nargs in ("+", "*") or isinstance(nargs, int) and nargs > 1,
+            multiple=nargs in ("+", "*") or isinstance(nargs, int) and nargs > 1 or action == "append",
+            repeat=action == "append",
             value_type="str" if vtype == "path" else vtype, line=node.lineno,
             group=groups[node.func.value.id][0] if isinstance(node.func.value, ast.Name)
             and node.func.value.id in groups else None,
+            section=sections.get(node.func.value.id) if isinstance(node.func.value, ast.Name) else None,
         ))
         if positional:
             pos += 1
     fields.sort(key=lambda f: f.line or 0)  # ast.walk isn't source order once groups nest
     return _collapse_flag_groups(fields, {g: r for g, r in groups.values()})
+
+
+def _sections(tree: ast.AST, maker: str) -> dict[str, str]:
+    """Variable name -> title for `x = parser.add_argument_group("Request")` (argparse) or
+    `x = OptionGroup(parser, "Request")` (optparse). Used to split long forms into sections."""
+    out: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Assign) and len(node.targets) == 1
+                and isinstance(node.targets[0], ast.Name) and isinstance(node.value, ast.Call)):
+            continue
+        call = node.value
+        name = call.func.attr if isinstance(call.func, ast.Attribute) else \
+            call.func.id if isinstance(call.func, ast.Name) else ""
+        if name != maker:
+            continue
+        args = [literal(a) for a in call.args]
+        title = literal(kwarg(call, "title")) or next(
+            (a for a in args if isinstance(a, str)), None)
+        if isinstance(title, str) and title.strip():
+            out[node.targets[0].id] = title.strip()
+    return out
+
+
+# ---------------------------------------------------------------- optparse
+_OPT_TYPES = {"int": "int", "long": "int", "float": "float", "complex": "str",
+              "string": "str", "str": "str", "choice": "str"}
+
+
+def _optparse(tree: ast.AST, aliases) -> list[InputField]:
+    """parser.add_option("-u", "--url", dest="url", type="int", action="append", ...)"""
+    fields: list[InputField] = []
+    sections = _sections(tree, "OptionGroup")
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "add_option"):
+            continue
+        names = [literal(a) for a in node.args if isinstance(literal(a), str)]
+        names = [n for n in names if n.startswith("-")]
+        if not names:
+            continue  # add_option(copy(option)) re-adds an existing option
+        flag = next((n for n in names if n.startswith("--")), None) or names[0]
+        dest = literal(kwarg(node, "dest")) or flag.lstrip("-").replace("-", "_")
+        action = literal(kwarg(node, "action")) or "store"
+        if action in ("help", "version", "callback"):
+            continue
+        help_text = literal(kwarg(node, "help")) or ""
+        if help_text == "SUPPRESS_HELP" or (resolve(kwarg(node, "help"), aliases) or "").endswith("SUPPRESS_HELP"):
+            continue
+        default = literal(kwarg(node, "default"))
+        choices = choice_values(kwarg(node, "choices"), tree)
+        if action in ("store_true", "store_false", "store_const", "append_const"):
+            vtype = "bool"
+            default = action == "store_false" if default is None else bool(default)
+        elif action == "count":
+            vtype = "int"
+        else:
+            t = literal(kwarg(node, "type"))
+            vtype = _OPT_TYPES.get(t, "str") if isinstance(t, str) else _type_of(kwarg(node, "type"), aliases)
+            if vtype == "str" and type(default) in (int, float) and not choices:
+                vtype = type(default).__name__
+        widget = "file" if vtype == "path" else guess_widget(dest, vtype, choices, help_text)
+        label = _flag_label(dest, flag)
+        if len(dest) <= 2 and not flag.startswith("--"):
+            label = _short_label(flag, help_text) or label
+        fields.append(InputField(
+            name=dest, label=label, source="optparse", widget=widget, required=False,
+            default=default, choices=list(choices) if isinstance(choices, (list, tuple, set)) else None,
+            help=help_text.replace("%default", str(default)), flag=flag,
+            multiple=action == "append", repeat=action == "append",
+            value_type="str" if vtype == "path" else vtype, line=node.lineno,
+            section=sections.get(node.func.value.id) if isinstance(node.func.value, ast.Name) else None,
+        ))
+    fields.sort(key=lambda f: f.line or 0)
+    seen: set[str] = set()
+    out = []
+    for f in fields:  # one field per dest (a tool may define the same option twice)
+        if f.name not in seen:
+            seen.add(f.name)
+            out.append(f)
+    return out
 
 
 # ---------------------------------------------------------------- click
@@ -332,10 +501,33 @@ def _in_loop(node: ast.AST) -> bool:
     return False
 
 
+def _in_except(node: ast.AST) -> bool:
+    """input() inside an `except` block (e.g. "paused, [c]ontinue / [q]uit?" after Ctrl+C) is
+    something the script asks mid-run, never part of its normal interface."""
+    p = parent(node)
+    while p is not None:
+        if isinstance(p, ast.ExceptHandler):
+            return True
+        if isinstance(p, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Module)):
+            return False
+        p = parent(p)
+    return False
+
+
+_CONFIRM = re.compile(r"\[\s*[a-z]\s*\]|\(\s*y\s*/\s*n\s*\)|\by/n\b|\bcontinue\b|\bquit\b|"
+                      r"\bare you sure\b|press enter|\[enter\]", re.I)
+
+
+def is_confirm(f: InputField) -> bool:
+    """A yes/no or continue/quit question: answered in the console while it runs, not on the form."""
+    return f.source == "input()" and bool(_CONFIRM.search(f.help or f.label or ""))
+
+
 def _prompts(tree: ast.AST, aliases) -> list[InputField]:
     fields: list[InputField] = []
     calls = [n for n in ast.walk(tree)
-             if isinstance(n, ast.Call) and (resolve(n.func, aliases) or "") in ("input", "getpass.getpass")]
+             if isinstance(n, ast.Call) and (resolve(n.func, aliases) or "") in ("input", "getpass.getpass")
+             and not _in_except(n)]
     calls.sort(key=lambda n: (n.lineno, n.col_offset))
     for i, call in enumerate(calls):
         prompt = literal(call.args[0]) if call.args else None
@@ -391,7 +583,7 @@ def flag_options(tree: ast.Module) -> tuple[str, list[InputField]]:
     attach_parents(tree)
     aliases = build_import_map(tree)
     roots = {v.split(".")[0] for v in aliases.values()}
-    for kind, finder in (("argparse", _argparse), ("click", _click), ("typer", _typer)):
+    for kind, finder in (("argparse", _argparse), ("optparse", _optparse), ("click", _click), ("typer", _typer)):
         if kind not in roots:
             continue
         found = finder(tree, aliases)
@@ -407,8 +599,9 @@ def detect(tree: ast.Module) -> tuple[str, list[InputField], bool]:
 
     interface = "none"
     inputs: list[InputField] = []
-    for kind, finder in (("argparse", _argparse), ("click", _click), ("typer", _typer), ("sys.argv", _argv)):
-        if kind == "argparse" and "argparse" not in imported_roots:
+    for kind, finder in (("argparse", _argparse), ("optparse", _optparse), ("click", _click),
+                         ("typer", _typer), ("sys.argv", _argv)):
+        if kind in ("argparse", "optparse") and kind not in imported_roots:
             continue
         if kind in ("click", "typer") and kind not in imported_roots:
             continue
@@ -418,6 +611,8 @@ def detect(tree: ast.Module) -> tuple[str, list[InputField], bool]:
             break
 
     prompts = _prompts(tree, aliases)
+    if interface != "none":  # flags found: "[c]ontinue / [q]uit?" gets answered in the console
+        prompts = [p for p in prompts if not is_confirm(p)]
     if prompts:
         if interface == "none":
             interface = "input"

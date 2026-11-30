@@ -124,6 +124,8 @@ def scan(tree: ast.AST, lines: list[str]) -> list[Finding]:
         elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
             names = [node.module] + [f"{node.module}.{a.name}" for a in node.names]
         for n in names:
+            if n.split(".")[:2] == ["urllib", "parse"] or n in ("urllib.error",):
+                continue  # urllib.parse only takes URLs apart; it never connects anywhere
             rule = MODULE_RULES.get(n) or MODULE_RULES.get(n.split(".")[0])
             if rule:
                 add(*rule, node=node)

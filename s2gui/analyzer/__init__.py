@@ -58,13 +58,13 @@ def _analyze(source: str, path: Path) -> Report:
 
     # 2b. A thin wrapper ("from tool import __main__; __main__.main()"): the options live in
     # the project's own code. Follow the imports to find them.
-    flaggy = any(f.source in ("argparse", "click", "typer") for f in report.inputs)
+    flaggy = any(f.source in ("argparse", "optparse", "click", "typer") for f in report.inputs)
     relative = any(isinstance(n, ast.ImportFrom) and n.level for n in ast.walk(tree))
     if not flaggy and (relative or any(d.kind == "local" for d in report.dependencies)) and path.is_file():
         hit = follow.find_options(path, inputs.flag_options)
         if hit:
             src, iface, opts = hit
-            prompts = [f for f in report.inputs if f.source == "input()"]
+            prompts = [f for f in report.inputs if f.source == "input()" and not inputs.is_confirm(f)]
             report.interface, report.inputs = iface, opts + prompts
             try:
                 report.options_from = str(src.relative_to(deps.project_root(path)))

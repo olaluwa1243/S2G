@@ -85,6 +85,11 @@ def _is_annotation(node: ast.AST) -> bool:
 
 
 # ---------------------------------------------------------------- pyflakes
+# built-ins Python 3 removed; old dual-version code still mentions them
+PY2_NAMES = {"unicode", "basestring", "long", "xrange", "raw_input", "unichr", "reduce", "file",
+             "execfile", "cmp", "buffer", "apply", "intern", "coerce", "reload"}
+
+
 def pyflakes_findings(source: str, lines: list[str]) -> list[Finding]:
     try:
         from pyflakes import checker, messages as M
@@ -96,7 +101,13 @@ def pyflakes_findings(source: str, lines: list[str]) -> list[Finding]:
     for m in w.messages:
         ln = m.lineno
         code = src_line(lines, ln)
-        if isinstance(m, M.UndefinedName):
+        if isinstance(m, M.UndefinedName) and m.message_args[0] in PY2_NAMES:
+            name = m.message_args[0]
+            out.append(Finding("python2-name", "warning",
+                               f'Uses "{name}", which only exists in Python 2. Line {ln} could crash on '
+                               f"Python 3, but old code often keeps it in a check that Python 3 never reaches.",
+                               ln, code))
+        elif isinstance(m, M.UndefinedName):
             name = m.message_args[0]
             out.append(Finding("undefined-name", "error",
                                f'The script uses "{name}" but never creates or imports it. '

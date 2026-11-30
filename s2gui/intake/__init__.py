@@ -135,7 +135,7 @@ class Fetched:
         if not self.entries:
             return False
         a, b = self.entries[0].score, self.entries[1].score
-        return a >= 8 and a - b >= 4
+        return (a >= 8 and a - b >= 4) or (a >= 5 and a - b >= 5)
 
 
 # ---------------------------------------------------------------- parsing links
@@ -377,10 +377,17 @@ def find_entries(root: Path, repo_name: str = "", hint: str = "", limit: int = 3
         if cmd:
             score += 5
             why.append(f"the project's `{cmd}` command")
+            if norm_repo and re.sub(r"[^a-z0-9]", "", cmd.lower()) == norm_repo:
+                score += 4  # of several commands, the one named after the project is the main one
+                why.append("its main command")
             if readme and re.search(rf"(^|\s|`)(uv run |pipx run |poetry run )?{re.escape(cmd)}(\s|`|$)",
                                     readme, re.M):
                 score += 4
                 why.append("the README uses it")
+        if norm_repo and dirs and re.sub(r"[^a-z0-9]", "", dirs[-1].lower()) == norm_repo \
+                and name == "__main__.py":
+            score += 3  # src/you_get/__main__.py in the you-get repo: `python -m you_get`
+            why.append("runs the main package")
         if DEV_HELPER.search(p.stem):
             score -= 5
             why.append("looks like a developer helper")

@@ -36,6 +36,17 @@ def _parse_sets(pairs: list[str]) -> dict[str, str]:
     return out
 
 
+def can_ask() -> bool:
+    """True only when someone can actually type an answer: stdin is a terminal AND we're in the
+    foreground. Under `timeout`, `&` or a pipe the terminal is there but reading it would freeze."""
+    try:
+        if not sys.stdin.isatty():
+            return False
+        return os.tcgetpgrp(sys.stdin.fileno()) == os.getpgrp()
+    except (OSError, AttributeError, ValueError):
+        return False
+
+
 def resolve_script(arg: str, pick: str | None = None, fresh: bool = False) -> str:
     """A local path stays as it is; a link is downloaded first and the best script chosen."""
     from .intake import FetchError, fetch, looks_like_link, parse_link
@@ -58,7 +69,7 @@ def resolve_script(arg: str, pick: str | None = None, fresh: bool = False) -> st
     print(f"\n{len(got.entries)} scripts look runnable:")
     for i, e in enumerate(got.entries[:20], 1):
         print(f"  {i:>2}. {e.rel(got.folder)}" + (f"   ({', '.join(e.reasons)})" if e.reasons else ""))
-    if not sys.stdin.isatty():
+    if not can_ask():
         print(f"📄 Using the best guess: {got.best.rel(got.folder)} (choose with --pick)")
         return str(got.best.path)
     ans = input("Which one? [1] ").strip() or "1"
@@ -167,7 +178,7 @@ def _maybe_explain(a, report, plan, result, values, sandboxed) -> None:
             print("💡 Want this explained in plain English? Set up AI once with: s2g ai setup")
         return
     if not a.explain:
-        if not sys.stdin.isatty():
+        if not can_ask():
             print("🤖 Add --explain to have AI explain this crash.")
             return
         try:

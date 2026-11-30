@@ -109,7 +109,7 @@ def find_options(script: Path, detect) -> Optional[tuple[Path, str, list]]:
         except (OSError, SyntaxError, ValueError):
             continue
         interface, inputs = detect(sub)
-        if interface in ("argparse", "click", "typer") and inputs:
+        if interface in ("argparse", "optparse", "click", "typer") and inputs:
             return path, interface, inputs
         if depth < MAX_DEPTH:
             queue += [(p, depth + 1) for p in local_imports(sub, path, roots)]

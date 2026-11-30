@@ -213,7 +213,7 @@ def report_html(r: Report) -> str:
     out.append(f"<div style='background:{color};color:white;padding:8px;border-radius:6px'>"
                f"<b>{ready}</b> &nbsp;·&nbsp; <b>{label}</b></div>")
 
-    kind = {"argparse": "command-line options", "click": "command-line options (click)",
+    kind = {"argparse": "command-line options", "optparse": "command-line options (optparse)", "click": "command-line options (click)",
             "typer": "command-line options (typer)", "sys.argv": "command-line values",
             "input": "questions it asks while running", "constants": "settings at the top of the file",
             "gui": "its own window (S2G will just launch it)", "none": "no inputs"}.get(r.interface, r.interface)

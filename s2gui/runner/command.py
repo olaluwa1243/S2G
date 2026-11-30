@@ -195,7 +195,10 @@ def build_plan(report: Report, values: dict[str, Any], workdir: Optional[Path] =
                 flags.append(f.flag)
             continue
 
-        if f.multiple:
+        if f.repeat:  # action="append": -u a -u b
+            for item in _as_list(v):
+                flags += [f.flag, item]
+        elif f.multiple:
             flags.append(f.flag)
             flags += _as_list(v)
         else:
