@@ -70,3 +70,57 @@ def save_permissions(path: str, perms: dict) -> None:
     st = _load()
     st.setdefault("perms", {})[path] = perms
     _save(st)
+
+
+# ---------------------------------------------------------------- saved apps
+# A saved app is a script pinned to Home with a name, an icon, and the form values, sandbox
+# settings and trust you last ran it with. One script can be pinned more than once
+# (e.g. "dnsrecon: my site" and "dnsrecon: practice domain").
+def apps() -> list[dict]:
+    return list(_load().get("apps", []))
+
+
+def app(app_id: str) -> Optional[dict]:
+    return next((a for a in apps() if a.get("id") == app_id), None)
+
+
+def apps_for(script: str) -> list[dict]:
+    return [a for a in apps() if a.get("script") == script]
+
+
+def add_app(script: str, name: str, icon: str, values: dict, perms: Optional[dict],
+            trusted: bool = False, secret_fields: set = frozenset()) -> dict:
+    st = _load()
+    a = {"id": f"app{int(time.time() * 1000):x}", "name": name.strip() or Path(script).stem,
+         "icon": icon or "🧩", "script": script,
+         "values": {k: v for k, v in values.items() if k not in secret_fields and v not in (None, "")},
+         "perms": perms, "trusted": trusted, "created": time.time(),
+         "last_run": None, "last_status": None, "last_headline": None}
+    st.setdefault("apps", []).append(a)
+    _save(st)
+    return a
+
+
+def update_app(app_id: str, **fields) -> None:
+    st = _load()
+    for a in st.get("apps", []):
+        if a.get("id") == app_id:
+            a.update(fields)
+    _save(st)
+
+
+def remove_app(app_id: str) -> None:
+    st = _load()
+    st["apps"] = [a for a in st.get("apps", []) if a.get("id") != app_id]
+    _save(st)
+
+
+def move_app(app_id: str, step: int) -> None:
+    st = _load()
+    lst = st.get("apps", [])
+    i = next((n for n, a in enumerate(lst) if a.get("id") == app_id), None)
+    if i is None:
+        return
+    j = max(0, min(len(lst) - 1, i + step))
+    lst.insert(j, lst.pop(i))
+    _save(st)

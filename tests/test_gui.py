@@ -500,3 +500,116 @@ def test_exit_zero_with_error_line_is_not_green(win, tmp_path, monkeypatch):
         assert pump(lambda: finished(win), 240)
         assert "Finished in" in win.runner.banner.text() and "problem" not in win.runner.banner.text()
         assert "read site:x.example" in win.runner.console.toPlainText()
+
+
+# ---------------------------------------------------------------- Phase 6b: saved apps
+from s2gui.gui import apps as apps_mod  # noqa: E402
+
+GREETER = """
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--name", required=True)
+    ap.add_argument("--times", type=int, default=1)
+    a = ap.parse_args()
+    for _ in range(a.times):
+        print("hi", a.name)
+    print(f"Done: greeted {a.times} times")
+"""
+
+
+def pin(win, monkeypatch, name, icon="🎵"):
+    def fake_exec(self):
+        self.name.setText(name)
+        self._pick(icon)
+        return True
+    monkeypatch.setattr(apps_mod.PinDialog, "exec", fake_exec)
+    win.pin_current()
+
+
+def test_pin_and_reopen_app_with_its_own_settings(win, tmp_path, monkeypatch):
+    p = write(tmp_path, "greeter.py", GREETER)
+    win.open_script(p)
+    win.script.form.editors["name"].set_value("Sosa")
+    win.script.form.editors["times"].set_value(3)
+    pin(win, monkeypatch, "Greet Sosa")
+    a = store.apps()[0]
+    assert a["name"] == "Greet Sosa" and a["icon"] == "🎵" and a["values"]["name"] == "Sosa"
+    assert "Greet Sosa" in win.script.pin_btn.text()
+
+    # same script, a second app with different settings
+    win.script.form.editors["name"].set_value("Ada")
+    win.script.form.editors["times"].set_value(1)
+    pin(win, monkeypatch, "Greet Ada", "🤖")
+    assert [x["name"] for x in store.apps()] == ["Greet Sosa", "Greet Ada"]
+
+    win.go_home()
+    assert win.home.apps.isVisible() and len(win.home.apps.tiles) == 2
+    shot(win, "40_apps_home")
+
+    # opening an app restores *its* values, not whatever was used last
+    win.home.apps.tiles[a["id"]].click()
+    assert win.stack.currentWidget() is win.script
+    assert win.script.form.values()["name"] == "Sosa" and win.script.form.values()["times"] == 3
+
+
+def test_run_now_records_last_result(win, tmp_path, monkeypatch):
+    p = write(tmp_path, "greeter.py", GREETER)
+    win.open_script(p)
+    win.script.form.editors["name"].set_value("Sosa")
+    win.script.form.editors["times"].set_value(2)
+    pin(win, monkeypatch, "Greeter")
+    app_id = store.apps()[0]["id"]
+    win.go_home()
+    win.home.apps.run_app.emit(app_id)       # right-click > Run now
+    assert pump(lambda: finished(win), 240)
+    assert "hi Sosa" in win.runner.console.toPlainText()
+    a = store.app(app_id)
+    assert a["last_status"] == "ok" and a["last_headline"] == "Done: greeted 2 times" and a["last_run"]
+    win.go_home()
+    tile = win.home.apps.tiles[app_id].text()
+    assert "✅" in tile and "Done: greeted 2 times" in tile
+    shot(win, "41_apps_after_run")
+
+
+def test_app_remembers_changes_and_can_be_renamed_and_unpinned(win, tmp_path, monkeypatch):
+    p = write(tmp_path, "greeter.py", GREETER)
+    win.open_script(p)
+    win.script.form.editors["name"].set_value("Sosa")
+    pin(win, monkeypatch, "Greeter")
+    app_id = store.apps()[0]["id"]
+    win.open_app(app_id)
+    win.script.form.editors["name"].set_value("Sam")
+    win.start_run()
+    assert pump(lambda: finished(win), 240)
+    assert store.app(app_id)["values"]["name"] == "Sam"     # the app keeps how you last ran it
+
+    def fake_exec(self):
+        self.name.setText("Hello tool")
+        return True
+    monkeypatch.setattr(apps_mod.PinDialog, "exec", fake_exec)
+    win.home.apps.rename(app_id)
+    assert store.app(app_id)["name"] == "Hello tool"
+    store.remove_app(app_id)
+    win.go_home()
+    assert not win.home.apps.isVisible()
+
+
+def test_missing_script_app_does_not_crash(win, tmp_path, monkeypatch):
+    p = write(tmp_path, "gone.py", "print(1)\n")
+    win.open_script(p)
+    pin(win, monkeypatch, "Gone")
+    Path(p).unlink()
+    win.go_home()
+    app_id = store.apps()[0]["id"]
+    assert "missing" in win.home.apps.tiles[app_id].text()
+    win.open_app(app_id)          # warns, stays on Home
+    assert win.stack.currentWidget() is win.home
+
+
+def test_icon_and_name_suggestions(tmp_path):
+    from s2gui.analyzer import analyze_source
+    r = analyze_source("import dns.resolver\nimport argparse\n", str(tmp_path / "x.py"))
+    assert apps_mod.guess_icon(r, "dnsrecon") == "📡"
+    assert apps_mod.suggest_name("/x/dnsrecon/__main__.py", {"title": "darkoperator/dnsrecon"}) == "dnsrecon"
+    assert apps_mod.suggest_name("/x/tools/image_resizer.py", None) == "Image resizer"
+    assert apps_mod.suggest_name("/x/sleuth/__main__.py", None) == "Sleuth"

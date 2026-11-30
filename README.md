@@ -2,7 +2,7 @@
 
 Run any Python tool without the terminal.
 
-**Status:** v0.6 ✅ Phase 5 done (sandbox), Phase 6 started (results view). Next: saved apps, folder scan, AI crash translator.
+**Status:** v0.7 ✅ Phase 5 done (sandbox), Phase 6 in progress (results view and saved apps done). Next: folder scan, AI crash translator.
 
 ## Quick start
 
@@ -140,6 +140,25 @@ CLI: `s2g run tool.py --sandbox --allow-net --allow-read ~/Data --allow-write ~/
 
 Limits: raw sockets / ARP scans and anything needing root won't work sandboxed; turn the sandbox off for those if you trust the script.
 
+## Saved apps
+
+Set up a tool once, then run it like an app. On any script page click **📌 Pin as app**,
+give it a name and an icon, and it lands under **Your apps** on Home with your form values
+and sandbox settings saved (secret fields are never saved).
+
+- Click a tile to open it with everything filled in.
+- Right-click → **Run now with saved settings** to skip the form entirely.
+- Each tile shows how the last run went (✅ ⚠️ 🛡️ 💥) and its headline.
+- Changes you make before running are saved back to the app.
+
+From the terminal:
+
+```bash
+s2g apps                      # list your apps
+s2g run @dnsrecon             # run one with its saved settings
+s2g run @dnsrecon --set domain=example.com   # override a value for this run
+```
+
 ## Wrapper scripts
 
 Many tools ship an entry file that only starts the real code (`from tool import __main__; __main__.main()`), with the options in another file (`tool/cli.py`). S2G follows the project's own imports to find those options, so the form shows them while S2G still runs the entry file. The entry picker also prefers the project's real command (from `[project.scripts]` and the README) over developer helpers like `tools/generate_manpage.py`, and every script can import the project's own packages, even from a subfolder.
@@ -166,7 +185,7 @@ s2gui/
   gui/             Phase 3: window, form builder, run screen, background workers, saved state
   intake/          Phase 4: link parsing, safe download + unpack, picking the script
   sandbox/         Phase 5: bubblewrap command, permissions, suggestions, 'what got blocked'
-tests/             124 tests (GUI ones drive the real window headlessly; intake ones use a fake
+tests/             130 tests (GUI ones drive the real window headlessly; intake ones use a fake
                    GitHub on localhost, so the suite never touches the internet)
 ```
 
@@ -184,4 +203,4 @@ tests/             124 tests (GUI ones drive the real window headlessly; intake 
 3. ~~Phase 3: Basic PySide6 GUI → v0~~ ✅
 4. ~~Phase 4: GitHub intake~~ ✅
 5. ~~Phase 5: Sandbox (bubblewrap + permissions)~~ ✅
-6. Phase 6: ~~Results view~~ ✅, saved apps, folder scan, AI crash translator
+6. Phase 6: ~~Results view~~ ✅, ~~saved apps~~ ✅, folder scan, AI crash translator

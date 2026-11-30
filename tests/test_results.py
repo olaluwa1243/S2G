@@ -1,5 +1,6 @@
 """Phase 6a: showing the result of a run, not just its output."""
 import json
+import pytest
 import time
 from pathlib import Path
 
@@ -85,3 +86,25 @@ def test_untouched_old_output_counts_as_missing(tmp_path):
     assert rs.missing_outputs(r, {"output_file": str(old)}, tmp_path, changed=[])
     assert not rs.missing_outputs(r, {"output_file": str(old)}, tmp_path,
                                   changed=[rs.Change(str(old), "changed", 3)])
+
+
+def test_cli_apps_and_run_by_name(tmp_path, monkeypatch, capsys):
+    import sys
+    monkeypatch.setenv("S2G_HOME", str(tmp_path / "home"))
+    from s2gui.gui import store
+    from s2gui import __main__ as cli
+    script = tmp_path / "greet.py"
+    script.write_text("import argparse\nap = argparse.ArgumentParser()\nap.add_argument('--name', required=True)\n"
+                      "a = ap.parse_args()\nprint('hi', a.name)\nprint('Done: 1 greeting')\n")
+    a = store.add_app(str(script), "Greeter", "🎵", {"name": "Sosa"}, None)
+    monkeypatch.setattr(sys, "argv", ["s2g", "apps"])
+    with pytest.raises(SystemExit):
+        cli.main()
+    assert "Greeter" in capsys.readouterr().out
+    monkeypatch.setattr(sys, "argv", ["s2g", "run", "@greet", "--no-vuln-check"])
+    with pytest.raises(SystemExit) as e:
+        cli.main()
+    out = capsys.readouterr().out
+    assert e.value.code == 0 and "hi Sosa" in out, out
+    assert store.app(a["id"])["last_status"] == "ok"
+    assert store.app(a["id"])["last_headline"] == "Done: 1 greeting"

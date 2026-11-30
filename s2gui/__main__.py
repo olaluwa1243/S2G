@@ -80,7 +80,45 @@ def cmd_fetch(a: argparse.Namespace) -> int:
     return 0
 
 
+def find_app(name: str):
+    from .gui import store
+    name = name.lstrip("@").strip().lower()
+    apps = store.apps()
+    hit = [x for x in apps if x["name"].lower() == name] or \
+          [x for x in apps if x["name"].lower().startswith(name)]
+    return hit[0] if len(hit) == 1 else (None if not hit else hit)
+
+
+def cmd_apps(a: argparse.Namespace) -> int:
+    from .gui import store
+    from .gui.apps import STATUS_ICON, time_ago
+    apps = store.apps()
+    if not apps:
+        print("No saved apps yet. Open a script in the window and click 📌 Pin as app.")
+        return 0
+    for x in apps:
+        st = STATUS_ICON.get(x.get("last_status") or "", " ")
+        head = f"  ·  {x['last_headline']}" if x.get("last_headline") else ""
+        print(f"{x.get('icon', '🧩')} {x['name']:<24} {st} {time_ago(x.get('last_run')):<10}{head}")
+        print(f"   {x['script']}")
+    print('\nRun one with:  s2g run @"NAME"   (add --set NAME=VALUE to change a field)')
+    return 0
+
+
 def cmd_run(a: argparse.Namespace) -> int:
+    app = None
+    if a.script.startswith("@"):
+        app = find_app(a.script)
+        if isinstance(app, list):
+            print("❌ More than one app matches: " + ", ".join(x["name"] for x in app))
+            return 2
+        if not app:
+            print(f"❌ No saved app called {a.script[1:]!r}. See them with: s2g apps")
+            return 2
+        a.script = app["script"]
+        if app.get("trusted"):
+            a.i_trust_this = True
+        print(f"{app.get('icon', '🧩')} {app['name']}")
     a.script = resolve_script(a.script, a.pick)
     report = analyze(a.script)
     print(f"\n🔎 {a.script}: {report.interface} interface, {len(report.inputs)} input(s), "
@@ -103,7 +141,7 @@ def cmd_run(a: argparse.Namespace) -> int:
             return 3
 
     # 2. collect values (from --set, then ask for missing required ones)
-    values = _parse_sets(a.set or [])
+    values = {**((app or {}).get("values") or {}), **_parse_sets(a.set or [])}
     for f in report.inputs:
         if f.source in ("input()", "constant") or f.name in values:
             continue
@@ -133,6 +171,8 @@ def cmd_run(a: argparse.Namespace) -> int:
     from . import sandbox as sb
     from .intake import origin_of
     perms = sb.default_permissions(report, downloaded=bool(origin_of(Path(a.script))))
+    if app and app.get("perms"):
+        perms = sb.Permissions.from_dict(app["perms"])
     if a.sandbox is not None:
         perms.enabled = a.sandbox and sb.available()
         if a.sandbox and not sb.available():
@@ -230,6 +270,14 @@ def cmd_run(a: argparse.Namespace) -> int:
                 print(f"   Try this: {c.suggestion}")
             if errfilter.hidden and not a.verbose:
                 print("   (Technical details hidden. Add --verbose to see the full error.)")
+    if app:
+        import time as _t
+        from .gui import store
+        status = ("stopped" if result.stopped_by_user else "blocked" if result.blocked is not None and
+                  not result.success else "crash" if not result.success else
+                  "warn" if (result.blocked is not None or gripe) else "ok")
+        store.update_app(app["id"], last_run=_t.time(), last_status=status,
+                         last_headline=head if status in ("ok", "stopped", "warn") else None)
     return result.exit_code
 
 
@@ -245,7 +293,7 @@ def main() -> None:
     pf.add_argument("link")
 
     pr = sub.add_parser("run", help="analyze, build the environment and run")
-    pr.add_argument("script", help="a .py file or a GitHub link")
+    pr.add_argument("script", help='a .py file, a GitHub link, or a saved app: @"name"')
     pr.add_argument("--pick", metavar="FILE", help="which script to use when a repo has several")
     pr.add_argument("--set", action="append", metavar="NAME=VALUE", help="fill in a form field")
     pr.add_argument("--extra", action="append", metavar="PACKAGE", help="extra pip package to install")
@@ -267,12 +315,15 @@ def main() -> None:
     sub.add_parser("install-launcher", help="add S2G to your app menu and right-click 'Open with'")
 
     sub.add_parser("envs", help="list cached environments")
+    sub.add_parser("apps", help="list your saved apps")
 
     a = p.parse_args()
     if a.cmd == "analyze":
         show(resolve_script(a.script, a.pick))
     elif a.cmd == "fetch":
         sys.exit(cmd_fetch(a))
+    elif a.cmd == "apps":
+        sys.exit(cmd_apps(a))
     elif a.cmd == "gui":
         from .gui import main as gui_main
         sys.exit(gui_main([a.script] if a.script else []))

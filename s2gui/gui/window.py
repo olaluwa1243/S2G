@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import html
+import time
 import re
 from pathlib import Path
 from typing import Optional
@@ -22,6 +23,7 @@ from . import store
 from .form import FormView
 from .run_view import RunView
 from .sandbox_panel import SandboxPanel
+from .apps import AppsGrid, PinDialog, guess_icon, suggest_name
 from .. import sandbox as sb
 from ..runner import results as rs
 from .workers import EnvWorker, FetchWorker, RunBridge
@@ -81,6 +83,13 @@ class HomePage(QWidget):
         lay.addWidget(self.fetch_status)
         lay.addSpacing(10)
 
+        self.apps_label = QLabel("Your apps")
+        self.apps_label.setStyleSheet("font-weight: bold;")
+        lay.addWidget(self.apps_label)
+        self.apps = AppsGrid()
+        lay.addWidget(self.apps)
+        lay.addSpacing(6)
+
         self.recent_label = QLabel("Recent scripts")
         self.recent_label.setStyleSheet("font-weight: bold;")
         lay.addWidget(self.recent_label)
@@ -93,6 +102,8 @@ class HomePage(QWidget):
         lay.addWidget(foot)
 
     def refresh(self) -> None:
+        self.apps.refresh()
+        self.apps_label.setVisible(bool(store.apps()))
         self.recent.clear()
         items = store.recent()
         self.recent_label.setVisible(bool(items))
@@ -218,6 +229,9 @@ class ScriptPage(QWidget):
         top.addSpacing(10)
         top.addWidget(self.title)
         top.addWidget(self.path, 1)
+        self.pin_btn = QPushButton("📌 Pin as app")
+        self.pin_btn.setToolTip("Save this script with its current settings as an app on Home")
+        top.addWidget(self.pin_btn)
         self.reload_btn = QPushButton("↻ Re-check")
         self.reload_btn.setToolTip("Analyze the file again (if you edited it)")
         top.addWidget(self.reload_btn)
@@ -319,6 +333,10 @@ class MainWindow(QMainWindow):
 
         self.script.home_btn.clicked.connect(self.go_home)
         self.script.reload_btn.clicked.connect(lambda: self.open_script(self.script.report.script))
+        self.script.pin_btn.clicked.connect(self.pin_current)
+        self.home.apps.open_app.connect(self.open_app)
+        self.home.apps.run_app.connect(lambda i: self.open_app(i, run=True))
+        self.current_app: Optional[str] = None
         self.script.run_btn.clicked.connect(self.start_run)
         self.runner.back_clicked.connect(lambda: self.stack.setCurrentWidget(self.script))
         self.runner.again_clicked.connect(self.start_run)
@@ -350,7 +368,62 @@ class MainWindow(QMainWindow):
             return
         store.add_recent(path)
         self.script.load(report, store.saved_values(path))
+        mine = store.apps_for(path)
+        if not any(a["id"] == self.current_app for a in mine):
+            self.current_app = mine[0]["id"] if len(mine) == 1 else None
+        self._update_pin()
         self.stack.setCurrentWidget(self.script)
+
+    # ---------------------------------------------------------------- saved apps
+    def _update_pin(self) -> None:
+        a = store.app(self.current_app) if self.current_app else None
+        self.script.pin_btn.setText(f"📌 {a['icon']} {a['name']}" if a else "📌 Pin as app")
+        self.script.pin_btn.setToolTip("This is a saved app. Click to pin another copy with different settings."
+                                       if a else "Save this script with its current settings as an app on Home")
+
+    def pin_current(self) -> None:
+        r = self.script.report
+        if not r:
+            return
+        origin = origin_of(Path(r.script))
+        name = suggest_name(r.script, origin)
+        if store.apps_for(r.script):
+            name += f" ({len(store.apps_for(r.script)) + 1})"
+        d = PinDialog(name, guess_icon(r, name), self)
+        if not d.exec():
+            return
+        values = self.script.form.values() if self.script.form else {}
+        secret = self.script.form.secret_fields() if self.script.form else set()
+        a = store.add_app(r.script, d.name.text(), d.icon, values, self.script.sandbox.permissions().to_dict(),
+                          trusted=self.script.trust.isVisibleTo(self.script) and self.script.trust.isChecked(),
+                          secret_fields=secret)
+        self.current_app = a["id"]
+        self._update_pin()
+        self.statusBar().showMessage(f"📌 Pinned \"{a['name']}\" to Home", 4000)
+
+    def open_app(self, app_id: str, run: bool = False) -> None:
+        a = store.app(app_id)
+        if not a:
+            return
+        if not Path(a["script"]).is_file():
+            QMessageBox.warning(self, "Script missing",
+                                f"\"{a['name']}\" points to a script that isn't there anymore:\n{a['script']}\n\n"
+                                "Right-click the app on Home to unpin it.")
+            return
+        # the app's settings become this script's current settings, then open as usual
+        st_vals = {**store.saved_values(a["script"]), **(a.get("values") or {})}
+        store.save_values(a["script"], st_vals, set())
+        if a.get("perms"):
+            store.save_permissions(a["script"], a["perms"])
+        self.current_app = app_id
+        self.open_script(a["script"])
+        if a.get("trusted") and self.script.trust.isVisibleTo(self.script):
+            self.script.trust.setChecked(True)
+        if run:
+            if self.script.run_btn.isEnabled():
+                self.start_run()
+            else:
+                self.statusBar().showMessage("Can't run it straight away: check the form first.", 5000)
 
     # ---------------------------------------------------------------- GitHub intake
     def fetch_link(self, link: str) -> None:
@@ -432,6 +505,14 @@ class MainWindow(QMainWindow):
         store.save_values(r.script, values, form.secret_fields())
         perms = self.script.sandbox.permissions()
         store.save_permissions(r.script, perms.to_dict())
+        app = store.app(self.current_app) if self.current_app else None
+        if app and app["script"] == r.script:   # an app remembers how you last ran it
+            secret = form.secret_fields()
+            store.update_app(app["id"], values={k: v for k, v in values.items()
+                                                if k not in secret and v not in (None, "")},
+                             perms=perms.to_dict(),
+                             trusted=app.get("trusted") or (self.script.trust.isVisibleTo(self.script)
+                                                            and self.script.trust.isChecked()))
         # files picked in the form are allowed for this run (not saved)
         rd, wr = sb.form_paths(r, values)
         self.run_perms = sb.Permissions.from_dict(perms.to_dict())
@@ -483,6 +564,23 @@ class MainWindow(QMainWindow):
         self._watch = rs.watch_dirs(self.run_project, self.plan.cwd, self.run_perms.write)
         self._before = rs.snapshot(self._watch)
         self.bridge.start()
+
+    def _record_app_run(self, res, head) -> None:
+        app = store.app(self.current_app) if self.current_app else None
+        if not app or not self.script.report or app["script"] != self.script.report.script:
+            return
+        if res.stopped_by_user:
+            status = "stopped"
+        elif res.blocked is not None:
+            status = "blocked"
+        elif not res.success:
+            status = "crash"
+        elif "reported a problem" in self.runner.banner.text() or "blocked its internet" in self.runner.banner.text():
+            status = "warn"
+        else:
+            status = "ok"
+        store.update_app(app["id"], last_run=time.time(), last_status=status,
+                         last_headline=head if status in ("ok", "stopped", "warn") else None)
 
     def _finished(self, res) -> None:
         self.runner.flush_errors()
@@ -556,6 +654,7 @@ class MainWindow(QMainWindow):
             if notes:
                 body += "<br><br>" + notes
             self.runner.show_result("bad", "💥 The script crashed", body, details)
+        self._record_app_run(res, head)
 
     def stop_run(self) -> None:
         if self.bridge and self.bridge.running:
