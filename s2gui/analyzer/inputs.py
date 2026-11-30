@@ -79,9 +79,50 @@ def _type_of(node: Optional[ast.AST], aliases) -> str:
 
 
 # ---------------------------------------------------------------- argparse
+def _mutex_groups(tree: ast.AST) -> dict[str, tuple[str, bool]]:
+    """Variable name -> (group id, required) for every add_mutually_exclusive_group()."""
+    groups: dict[str, tuple[str, bool]] = {}
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Assign) and len(node.targets) == 1
+                and isinstance(node.targets[0], ast.Name) and isinstance(node.value, ast.Call)
+                and isinstance(node.value.func, ast.Attribute)
+                and node.value.func.attr == "add_mutually_exclusive_group"):
+            req = bool(literal(kwarg(node.value, "required")))
+            groups[node.targets[0].id] = (f"group{len(groups) + 1}", req)
+    return groups
+
+
+def _collapse_flag_groups(fields: list[InputField], required: dict[str, bool]) -> list[InputField]:
+    """A mutually exclusive group made only of on/off switches becomes one choice."""
+    out: list[InputField] = []
+    done: set[str] = set()
+    for f in fields:
+        if not f.group:
+            out.append(f)
+            continue
+        if f.group in done:
+            continue
+        members = [m for m in fields if m.group == f.group]
+        switches = all(m.value_type == "bool" and m.flag and not m.default for m in members)
+        if not switches or len(members) < 2:
+            out.append(f)
+            continue
+        done.add(f.group)
+        labels = [m.label for m in members]
+        out.append(InputField(
+            name="_or_".join(m.name for m in members), label=" / ".join(labels),
+            source="argparse", widget="dropdown", required=required.get(f.group, False),
+            choices=labels, help="Pick one. " + " ".join(
+                f"{m.label}: {m.help.rstrip('.')}." for m in members if m.help),
+            flag=None, value_type="flagchoice", line=f.line, group=f.group,
+            flag_map={m.label: m.flag for m in members}))
+    return out
+
+
 def _argparse(tree: ast.AST, aliases) -> list[InputField]:
     fields: list[InputField] = []
     pos = 0
+    groups = _mutex_groups(tree)
     for node in ast.walk(tree):
         if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                 and node.func.attr == "add_argument"):
@@ -120,10 +161,13 @@ def _argparse(tree: ast.AST, aliases) -> list[InputField]:
             position=pos if positional else None,
             multiple=nargs in ("+", "*") or isinstance(nargs, int) and nargs > 1,
             value_type="str" if vtype == "path" else vtype, line=node.lineno,
+            group=groups[node.func.value.id][0] if isinstance(node.func.value, ast.Name)
+            and node.func.value.id in groups else None,
         ))
         if positional:
             pos += 1
-    return fields
+    fields.sort(key=lambda f: f.line or 0)  # ast.walk isn't source order once groups nest
+    return _collapse_flag_groups(fields, {g: r for g, r in groups.values()})
 
 
 # ---------------------------------------------------------------- click

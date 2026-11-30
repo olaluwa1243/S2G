@@ -40,6 +40,19 @@ def _coerce(f: InputField, v: Any) -> Any:
     return v
 
 
+def _filled(f: InputField, v: Any) -> bool:
+    """Did the user actually ask for this option (not just leave it at the default)?"""
+    try:
+        c = _coerce(f, v)
+    except (TypeError, ValueError):
+        return True
+    if c is None:
+        return False
+    if f.value_type == "bool":
+        return c != bool(f.default)
+    return True
+
+
 def _as_list(v: Any) -> list[str]:
     if isinstance(v, (list, tuple)):
         return [str(x) for x in v]
@@ -63,6 +76,15 @@ def build_plan(report: Report, values: dict[str, Any], workdir: Optional[Path] =
     constants: dict[str, Any] = {}
     notes: list[str] = []
 
+    by_group: dict[str, list[InputField]] = {}
+    for f in report.inputs:
+        if f.group and f.value_type != "flagchoice" and _filled(f, values.get(f.name)):
+            by_group.setdefault(f.group, []).append(f)
+    for members in by_group.values():
+        if len(members) > 1:
+            names = ", ".join(f'"{m.label}"' for m in members)
+            raise ValueError(f"The script only accepts one of {names}. Clear all but one.")
+
     for f in report.inputs:
         raw = values.get(f.name)
         try:
@@ -82,6 +104,13 @@ def build_plan(report: Report, values: dict[str, Any], workdir: Optional[Path] =
 
         if v is None:
             continue  # optional and empty -> let the script use its own default
+
+        if f.value_type == "flagchoice":
+            flag = (f.flag_map or {}).get(v)
+            if flag is None:
+                raise ValueError(f'"{f.label}": {v!r} isn\'t one of the options')
+            flags.append(flag)
+            continue
 
         if f.flag is None:  # positional (argparse/click/typer/sys.argv)
             positionals.append((f.position or 0, _as_list(v) if f.multiple else [str(v)]))

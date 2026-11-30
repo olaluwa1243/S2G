@@ -58,7 +58,11 @@ def _analyze(source: str, path: Path) -> Report:
 
     # 4. Bugs
     report.min_python = bugs.min_python(tree)
-    report.bugs += bugs.pyflakes_findings(source, lines)
+    local = {d.import_name for d in report.dependencies if d.kind == "local"}
+    for b in bugs.pyflakes_findings(source, lines):
+        if b.category == "unused-import" and b.message.split(" ")[0].split(".")[0] in local:
+            b.message = b.message.replace(" It still gets installed, which wastes time.", "")
+        report.bugs.append(b)
     report.bugs += bugs.environment_findings(tree, lines, report.interface)
 
     # 5. Security

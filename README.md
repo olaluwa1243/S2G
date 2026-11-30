@@ -2,7 +2,7 @@
 
 Run any Python tool without the terminal.
 
-**Status:** v0 ✅ Phase 3 done (desktop app). Next: Phase 4 (GitHub intake).
+**Status:** v0.4 ✅ Phase 4 done (GitHub intake). Next: Phase 5 (sandbox).
 
 ## Quick start
 
@@ -15,9 +15,9 @@ s2g gui                          # open the app
 s2g install-launcher             # add S2G to your app menu + right-click "Open with" on .py files
 ```
 
-## The app (Phase 3)
+## The app
 
-1. **Home:** open a script, drag & drop a `.py` file, or pick from recent scripts
+1. **Home:** open a script, drag & drop a `.py` file, paste a GitHub link, or pick from recent scripts
 2. **Script screen:** health report on the left (risk, problems, what gets installed),
    auto-generated form on the right (text, numbers, dropdowns, checkboxes, file/folder pickers,
    masked password boxes). Required fields are marked `*` and highlighted if empty.
@@ -97,22 +97,45 @@ run.start()
 result = run.wait()          # result.success, result.crash.explanation
 ```
 
+## GitHub intake (Phase 4)
+
+Paste any of these on the Home screen (or pass them to `s2g gui|run|analyze|fetch`):
+
+| Link | What S2G gets |
+|---|---|
+| `owner/repo` or `https://github.com/owner/repo` | the whole repo (default branch) |
+| `https://github.com/owner/repo/tree/<branch>/<folder>` | just that folder, at that branch |
+| `https://github.com/owner/repo/blob/<branch>/tool.py` or its raw link | that file + its `requirements.txt`/`pyproject.toml`. If it imports other files from the repo, S2G grabs the whole repo instead |
+| `https://gist.github.com/<id>` | every file in the gist |
+| `https://anywhere/script.py` | that one file |
+
+- **Nothing downloaded is run.** Archives are unpacked with strict checks: no absolute paths, no `..`, no symlinks, nothing marked executable, 150 MB download / 500 MB unpacked / 20k files caps.
+- **Picks the script for you:** main block, takes input, named `main`/`cli`/after the repo, run in the README, listed in `pyproject` scripts. Tests, setup files and examples rank low. If it's not obvious, you choose from a list.
+- **Knows the project:** imports of the repo's own files aren't pip-installed; the repo's `requirements.txt` and `pyproject` dependencies are.
+- **Marks internet code:** a banner shows where a script came from, and anything medium risk or higher needs an "I trust this" tick.
+- Downloads live in `~/.local/share/s2g/downloads/`. Fetching the same link again replaces the old copy.
+- Public code only for now (no private repos).
+
+Also new in 0.4: argparse mutually exclusive switches (`--passive` / `--active`) show as one choice, and mixed groups refuse two values with a clear message instead of an argparse error.
+
 ## Layout
 
 ```
 s2gui/
-  __main__.py      s2g CLI (analyze / run / envs)
+  __main__.py      s2g CLI (gui / analyze / run / fetch / envs), all accept GitHub links
   analyzer/        Phase 1: inputs, deps, bugs, security
   envbuilder/      Phase 2: cached venvs, installs, tool + vulnerability checks
   runner/          Phase 2: command building, live process, output filter, crash translator
   gui/             Phase 3: window, form builder, run screen, background workers, saved state
-tests/             45 tests (incl. 9 that drive the real GUI headlessly), samples/ has test scripts
+  intake/          Phase 4: link parsing, safe download + unpack, picking the script
+tests/             85 tests (GUI ones drive the real window headlessly; intake ones use a fake
+                   GitHub on localhost, so the suite never touches the internet)
 ```
 
 ## Known limits (for now)
 
 - No sandbox yet: scripts run with your normal user permissions. That's Phase 5. The risk gate is the protection until then.
-- Single files only. Repos and entry-point discovery come with GitHub intake (Phase 4).
+- Scripts run from their own folder. Repos that expect to be installed as a package (`pip install .`) or run as `python -m pkg` aren't handled yet.
 - Crash translator covers the common errors. AI explanations come in Phase 6.
 
 ## Roadmap
@@ -120,6 +143,6 @@ tests/             45 tests (incl. 9 that drive the real GUI headlessly), sample
 1. ~~Phase 1: Analyzer~~ ✅
 2. ~~Phase 2: Env builder + Runner~~ ✅
 3. ~~Phase 3: Basic PySide6 GUI → v0~~ ✅
-4. Phase 4: GitHub intake
+4. ~~Phase 4: GitHub intake~~ ✅
 5. Phase 5: Sandbox (bubblewrap + permissions)
 6. Phase 6: Folder scan, AI crash translator, saved apps

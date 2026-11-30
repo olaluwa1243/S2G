@@ -11,6 +11,29 @@ from ..envbuilder import BlockedError, build_env
 from ..runner import Plan, ScriptRun
 
 
+class FetchWorker(QThread):
+    """Downloads a GitHub link in the background. Never runs what it downloads."""
+    log = Signal(str)
+    done = Signal(object)      # intake.Fetched
+    error = Signal(str)
+
+    def __init__(self, link: str, parent=None):
+        super().__init__(parent)
+        self.link = link
+        self.cancel = threading.Event()
+
+    def run(self) -> None:
+        from ..intake import Cancelled, FetchError, fetch, parse_link
+        try:
+            self.done.emit(fetch(parse_link(self.link), log=self.log.emit, cancel=self.cancel))
+        except Cancelled:
+            self.error.emit("")
+        except FetchError as e:
+            self.error.emit(str(e))
+        except Exception as e:
+            self.error.emit(f"Something went wrong: {type(e).__name__}: {e}")
+
+
 class EnvWorker(QThread):
     log = Signal(str)
     done = Signal(object)      # EnvResult

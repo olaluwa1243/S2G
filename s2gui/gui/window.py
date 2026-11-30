@@ -7,7 +7,8 @@ from pathlib import Path
 from typing import Optional
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QCheckBox, QFileDialog, QHBoxLayout, QLabel, QListWidget,
+from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFileDialog, QHBoxLayout,
+                               QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMainWindow, QMessageBox, QPushButton,
                                QScrollArea, QSplitter, QStackedWidget, QTextBrowser,
                                QVBoxLayout, QWidget)
@@ -15,11 +16,12 @@ from PySide6.QtWidgets import (QCheckBox, QFileDialog, QHBoxLayout, QLabel, QLis
 from .. import __version__
 from ..analyzer import Report, analyze
 from ..analyzer.deps import IMPORT_TO_PIP
+from ..intake import origin_of
 from ..runner import MissingValueError, build_plan
 from . import store
 from .form import FormView
 from .run_view import RunView
-from .workers import EnvWorker, RunBridge
+from .workers import EnvWorker, FetchWorker, RunBridge
 
 RISK = {"low": ("🟢 Low risk", "#1f6f3f"), "medium": ("🟡 Medium risk", "#7a5a12"),
         "high": ("🔴 High risk", "#8b2c2c"), "critical": ("⛔ Critical risk", "#5c0f0f")}
@@ -29,9 +31,10 @@ SEV_ICON = {"low": "🟢", "medium": "🟡", "high": "🔴", "critical": "⛔",
 
 # ====================================================================== home
 class HomePage(QWidget):
-    def __init__(self, open_cb, parent=None):
+    def __init__(self, open_cb, fetch_cb=None, parent=None):
         super().__init__(parent)
         self.open_cb = open_cb
+        self.fetch_cb = fetch_cb
         lay = QVBoxLayout(self)
         lay.setContentsMargins(40, 30, 40, 30)
 
@@ -53,10 +56,27 @@ class HomePage(QWidget):
         drop.setStyleSheet("color: gray; padding: 8px;")
         lay.addWidget(drop, alignment=Qt.AlignmentFlag.AlignHCenter)
 
-        soon = QLabel("Coming next: paste a GitHub link")
-        soon.setStyleSheet("color: #888; font-style: italic;")
-        lay.addWidget(soon, alignment=Qt.AlignmentFlag.AlignHCenter)
-        lay.addSpacing(16)
+        link_row = QHBoxLayout()
+        self.link = QLineEdit()
+        self.link.setPlaceholderText("…or paste a GitHub link: a repo, a .py file, or a gist")
+        self.link.setMinimumHeight(38)
+        self.link.setClearButtonEnabled(True)
+        self.link.returnPressed.connect(self._fetch)
+        self.get_btn = QPushButton("⬇  Get it")
+        self.get_btn.setMinimumHeight(38)
+        self.get_btn.clicked.connect(self._fetch)
+        self.cancel_btn = QPushButton("Cancel")
+        self.cancel_btn.setMinimumHeight(38)
+        self.cancel_btn.hide()
+        link_row.addWidget(self.link, 1)
+        link_row.addWidget(self.get_btn)
+        link_row.addWidget(self.cancel_btn)
+        lay.addLayout(link_row)
+        self.fetch_status = QLabel("Downloads are checked before anything runs.")
+        self.fetch_status.setStyleSheet("color: gray; font-size: 12px; padding: 4px;")
+        self.fetch_status.setWordWrap(True)
+        lay.addWidget(self.fetch_status)
+        lay.addSpacing(10)
 
         self.recent_label = QLabel("Recent scripts")
         self.recent_label.setStyleSheet("font-weight: bold;")
@@ -74,15 +94,63 @@ class HomePage(QWidget):
         self.recent_label.setVisible(bool(items))
         self.recent.setVisible(bool(items))
         for p in items:
-            it = QListWidgetItem(f"{Path(p).name}    —    {Path(p).parent}")
+            origin = origin_of(Path(p)) if Path(p).exists() else None
+            where = f"from {origin.get('title', origin.get('url'))}" if origin else str(Path(p).parent)
+            it = QListWidgetItem(f"{Path(p).name}    —    {where}")
             it.setData(Qt.ItemDataRole.UserRole, p)
             self.recent.addItem(it)
+
+    def _fetch(self) -> None:
+        text = self.link.text().strip()
+        if text and self.fetch_cb and self.get_btn.isEnabled():
+            self.fetch_cb(text)
+
+    def set_fetching(self, on: bool, status: str = "", error: bool = False) -> None:
+        self.get_btn.setEnabled(not on)
+        self.link.setReadOnly(on)
+        self.cancel_btn.setVisible(on)
+        self.open_btn.setEnabled(not on)
+        if status:
+            self.fetch_status.setText(status)
+        self.fetch_status.setStyleSheet(
+            f"color: {'#f85149' if error else 'gray'}; font-size: 12px; padding: 4px;")
 
     def _pick(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, "Open a Python script", str(Path.home()),
                                               "Python scripts (*.py *.pyw);;All files (*)")
         if path:
             self.open_cb(path)
+
+
+class EntryPicker(QDialog):
+    """"Which script do you want to run?" for repos with more than one candidate."""
+
+    def __init__(self, fetched, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Pick the script to run")
+        self.resize(640, 420)
+        lay = QVBoxLayout(self)
+        head = QLabel(f"<b>{html.escape(fetched.source.title)}</b> has {len(fetched.entries)} Python "
+                      "scripts that look runnable. Best guess is selected.")
+        head.setWordWrap(True)
+        lay.addWidget(head)
+        self.list = QListWidget()
+        for e in fetched.entries:
+            why = f"   ·  {', '.join(e.reasons)}" if e.reasons else ""
+            it = QListWidgetItem(f"{e.rel(fetched.folder)}{why}")
+            it.setData(Qt.ItemDataRole.UserRole, str(e.path))
+            self.list.addItem(it)
+        self.list.setCurrentRow(0)
+        self.list.itemDoubleClicked.connect(lambda _: self.accept())
+        lay.addWidget(self.list, 1)
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Open | QDialogButtonBox.StandardButton.Cancel)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+
+    def chosen(self) -> Optional[str]:
+        it = self.list.currentItem()
+        return it.data(Qt.ItemDataRole.UserRole) if it else None
 
 
 # ====================================================================== script
@@ -148,6 +216,12 @@ class ScriptPage(QWidget):
         self.reload_btn.setToolTip("Analyze the file again (if you edited it)")
         top.addWidget(self.reload_btn)
         lay.addLayout(top)
+        self.origin = QLabel()
+        self.origin.setWordWrap(True)
+        self.origin.setOpenExternalLinks(True)
+        self.origin.setStyleSheet("background: #1d3b57; color: white; padding: 6px 10px; border-radius: 6px;")
+        self.origin.hide()
+        lay.addWidget(self.origin)
 
         split = QSplitter(Qt.Orientation.Horizontal)
         self.report_view = QTextBrowser()
@@ -188,7 +262,17 @@ class ScriptPage(QWidget):
         self.form.set_values(saved)
         self.scroll.setWidget(self.form)
 
-        risky = r.risk_level in ("high", "critical")
+        origin = origin_of(p)
+        if origin:
+            url = html.escape(origin.get("url", ""))
+            self.origin.setText(f"⬇️ Downloaded from <a style='color:#9cd0ff' href='{url}'>{url}</a>"
+                                f" on {html.escape(origin.get('fetched_at', '?'))}. "
+                                "Code from the internet: read the report on the left before running."
+                                + "".join(f"<br>⚠️ {html.escape(n)}" for n in origin.get("notes", [])))
+            self.path.setText("  " + html.escape(origin.get("title", "")))
+        self.origin.setVisible(bool(origin))
+        # internet code with anything risky needs an explicit "I trust this"
+        risky = r.risk_level in ("high", "critical") or (bool(origin) and r.risk_level == "medium")
         self.trust.setVisible(risky)
         self.trust.setChecked(False)
         self.trust.setText("I understand the risks above and I trust where this script came from"
@@ -199,7 +283,7 @@ class ScriptPage(QWidget):
 
     def _update_run_enabled(self) -> None:
         r = self.report
-        ok = bool(r and r.can_run and (r.risk_level not in ("high", "critical") or self.trust.isChecked()))
+        ok = bool(r and r.can_run and (not self.trust.isVisibleTo(self) or self.trust.isChecked()))
         self.run_btn.setEnabled(ok)
 
 
@@ -213,7 +297,9 @@ class MainWindow(QMainWindow):
 
         self.stack = QStackedWidget()
         self.setCentralWidget(self.stack)
-        self.home = HomePage(self.open_script)
+        self.home = HomePage(self.open_script, self.fetch_link)
+        self.home.cancel_btn.clicked.connect(self.cancel_fetch)
+        self.fetcher: Optional[FetchWorker] = None
         self.script = ScriptPage()
         self.runner = RunView()
         for w in (self.home, self.script, self.runner):
@@ -253,6 +339,40 @@ class MainWindow(QMainWindow):
         self.script.load(report, store.saved_values(path))
         self.stack.setCurrentWidget(self.script)
 
+    # ---------------------------------------------------------------- GitHub intake
+    def fetch_link(self, link: str) -> None:
+        if self.fetcher and self.fetcher.isRunning():
+            return
+        self.home.set_fetching(True, "Connecting…")
+        self.fetcher = FetchWorker(link, parent=self)
+        self.fetcher.log.connect(lambda line: self.home.fetch_status.setText(line.strip()))
+        self.fetcher.done.connect(self._fetched)
+        self.fetcher.error.connect(self._fetch_failed)
+        self.fetcher.start()
+
+    def cancel_fetch(self) -> None:
+        if self.fetcher and self.fetcher.isRunning():
+            self.fetcher.cancel.set()
+            self.home.fetch_status.setText("Cancelling…")
+
+    def _fetch_failed(self, msg: str) -> None:
+        if msg:
+            self.home.set_fetching(False, "❌ " + msg, error=True)
+        else:
+            self.home.set_fetching(False, "Cancelled.")
+
+    def _fetched(self, got) -> None:
+        self.home.set_fetching(False, f"✅ Got {got.source.title}. Saved in {got.folder}")
+        self.home.link.clear()
+        path = got.best.path if got.obvious else self.pick_entry(got)
+        if path:
+            self.open_script(str(path))
+
+    def pick_entry(self, got) -> Optional[str]:
+        """Separate method so tests can answer it."""
+        dlg = EntryPicker(got, self)
+        return dlg.chosen() if dlg.exec() == QDialog.DialogCode.Accepted else None
+
     def dragEnterEvent(self, ev):
         if ev.mimeData().hasUrls():
             ev.acceptProposedAction()
@@ -261,6 +381,11 @@ class MainWindow(QMainWindow):
         for url in ev.mimeData().urls():
             if url.isLocalFile():
                 self.open_script(url.toLocalFile())
+                break
+            if url.scheme() in ("http", "https"):  # a link dragged from the browser
+                self.stack.setCurrentWidget(self.home)
+                self.home.link.setText(url.toString())
+                self.fetch_link(url.toString())
                 break
 
     # ---------------------------------------------------------------- running
@@ -380,4 +505,7 @@ class MainWindow(QMainWindow):
             self.bridge.run.stop(grace=1)
         if self.env_worker and self.env_worker.isRunning():
             self.env_worker.wait(3000)
+        if self.fetcher and self.fetcher.isRunning():
+            self.fetcher.cancel.set()
+            self.fetcher.wait(3000)
         ev.accept()

@@ -27,9 +27,14 @@ def main(argv: list[str] | None = None) -> int:
     app.setStyle("Fusion")
     win = MainWindow()
     win.show()
+    from ..intake import looks_like_link
     files = [a for a in argv if a.endswith((".py", ".pyw")) and Path(a).exists()]
+    links = [a for a in argv if not Path(a).exists() and looks_like_link(a)]
     if files:
         win.open_script(files[0])
+    elif links:
+        win.home.link.setText(links[0])
+        win.fetch_link(links[0])
     return app.exec()
 
 

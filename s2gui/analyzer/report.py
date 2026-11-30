@@ -25,8 +25,10 @@ class InputField:
     flag: Optional[str] = None     # CLI flag to pass, e.g. "--output" (None = positional)
     position: Optional[int] = None # positional index for argv / input() order
     multiple: bool = False         # nargs="+" / "*" or input() inside a loop
-    value_type: str = "str"        # str | int | float | bool
+    value_type: str = "str"        # str | int | float | bool | flagchoice
     line: Optional[int] = None
+    group: Optional[str] = None    # argparse mutually exclusive group id (only one may be used)
+    flag_map: Optional[dict] = None  # flagchoice: shown choice -> CLI flag to pass
 
 
 # ---------- Findings (bugs + security) ----------

@@ -275,3 +275,61 @@ def test_console_carriage_returns(app):
     for chunk in ["scan 1/3\r", "scan 2/3\r", "scan 3/3\r", "\n", "done\n"]:
         c.write(chunk)
     assert c.toPlainText() == "scan 3/3\ndone\n"
+
+
+# ---------------------------------------------------------------- Phase 4: GitHub intake
+def fetched_ok(win):
+    return not (win.fetcher and win.fetcher.isRunning()) and win.home.get_btn.isEnabled()
+
+
+def test_paste_link_opens_best_script(win, gh):
+    win.home.link.setText("me/tool")
+    shot(win, "30_paste_link")
+    win.home.get_btn.click()
+    assert pump(lambda: win.stack.currentWidget() is win.script, 30)
+    assert win.script.report.script.endswith("tool.py")
+    assert win.script.origin.isVisible() and "github.com/me/tool" in win.script.origin.text()
+    assert win.script.report.pip_packages == ["requests"]
+    shot(win, "31_downloaded_script")
+    win.go_home()
+    assert "from me/tool" in win.home.recent.item(0).text()
+
+
+def test_link_with_many_scripts_asks(win, gh, monkeypatch):
+    asked = {}
+
+    def pick(got):
+        asked["n"] = len(got.entries)
+        return str(next(e.path for e in got.entries if e.path.name == "scan.py"))
+    monkeypatch.setattr(win, "pick_entry", pick)
+    win.fetch_link("https://github.com/me/multi")
+    assert pump(lambda: win.stack.currentWidget() is win.script, 30)
+    assert asked["n"] == 2 and win.script.report.script.endswith("scan.py")
+
+
+def test_bad_link_shows_error(win, gh):
+    win.fetch_link("me/nope")
+    assert pump(lambda: fetched_ok(win) and "❌" in win.home.fetch_status.text(), 30)
+    assert "Not found" in win.home.fetch_status.text()
+    assert win.stack.currentWidget() is win.home
+    shot(win, "32_fetch_error")
+
+
+def test_downloaded_medium_risk_needs_trust(win, gh):
+    win.fetch_link("me/risky")
+    assert pump(lambda: win.stack.currentWidget() is win.script, 30)
+    assert win.script.report.risk_level == "medium"
+    assert win.script.trust.isVisible() and not win.script.run_btn.isEnabled()
+    win.script.trust.setChecked(True)
+    assert win.script.run_btn.isEnabled()
+
+
+def test_mutex_choice_in_form(win):
+    win.open_script(str(S / "mutex_modes.py"))
+    ed = win.script.form.editors["passive_or_active"]
+    assert ed.combo is not None and ed.combo.count() == 3  # script default + 2 modes
+    ed.set_value("Active")
+    win.script.form.editors["target"].set_value("10.0.0.1")
+    win.script.run_btn.click()
+    assert pump(lambda: finished(win))
+    assert "mode: active" in win.runner.script_text()

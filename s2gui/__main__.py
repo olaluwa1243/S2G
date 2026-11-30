@@ -1,8 +1,12 @@
-"""S2G command line: a dev harness for the engine until the GUI lands in Phase 3.
+"""S2G command line.
 
-    python -m s2gui analyze script.py
-    python -m s2gui run script.py --set width=800 --set input_folder=./pics
-    python -m s2gui envs            # list cached environments
+    s2g gui [script.py | github-link]
+    s2g analyze script.py|link
+    s2g run script.py|link --set width=800 --set input_folder=./pics
+    s2g fetch https://github.com/owner/repo     # download only, list the scripts
+    s2g envs                                    # list cached environments
+
+Anywhere a script goes, a GitHub link works too (repo, file, gist, or owner/repo).
 """
 from __future__ import annotations
 
@@ -26,7 +30,57 @@ def _parse_sets(pairs: list[str]) -> dict[str, str]:
     return out
 
 
+def resolve_script(arg: str, pick: str | None = None) -> str:
+    """A local path stays as it is; a link is downloaded first and the best script chosen."""
+    from .intake import FetchError, fetch, looks_like_link, parse_link
+    if not looks_like_link(arg):
+        return arg
+    try:
+        got = fetch(parse_link(arg), log=print)
+    except FetchError as e:
+        sys.exit(f"❌ {e}")
+    if pick:
+        for e in got.entries:
+            if e.rel(got.folder) == pick or e.path.name == pick:
+                return str(e.path)
+        sys.exit(f"❌ No script called {pick!r} in there. Run `s2g fetch {arg}` to see the list.")
+    for n in got.notes:
+        print(f"⚠️  {n}")
+    if got.obvious:
+        print(f"📄 Using {got.best.rel(got.folder)}")
+        return str(got.best.path)
+    print(f"\n{len(got.entries)} scripts look runnable:")
+    for i, e in enumerate(got.entries[:20], 1):
+        print(f"  {i:>2}. {e.rel(got.folder)}" + (f"   ({', '.join(e.reasons)})" if e.reasons else ""))
+    if not sys.stdin.isatty():
+        print(f"📄 Using the best guess: {got.best.rel(got.folder)} (choose with --pick)")
+        return str(got.best.path)
+    ans = input("Which one? [1] ").strip() or "1"
+    try:
+        return str(got.entries[int(ans) - 1].path)
+    except (ValueError, IndexError):
+        sys.exit("Cancelled.")
+
+
+def cmd_fetch(a: argparse.Namespace) -> int:
+    from .intake import FetchError, fetch, parse_link
+    try:
+        got = fetch(parse_link(a.link), log=print)
+    except FetchError as e:
+        print(f"❌ {e}")
+        return 1
+    for n in got.notes:
+        print(f"⚠️  {n}")
+    print(f"\n📁 {got.folder}")
+    print("Scripts, best guess first:")
+    for e in got.entries[:30]:
+        print(f"  • {e.rel(got.folder)}" + (f"   ({', '.join(e.reasons)})" if e.reasons else ""))
+    print(f"\nNext: s2g gui {got.best.path}")
+    return 0
+
+
 def cmd_run(a: argparse.Namespace) -> int:
+    a.script = resolve_script(a.script, a.pick)
     report = analyze(a.script)
     print(f"\n🔎 {a.script}: {report.interface} interface, {len(report.inputs)} input(s), "
           f"risk {BADGE[report.risk_level]}")
@@ -134,10 +188,15 @@ def main() -> None:
     sub = p.add_subparsers(dest="cmd", required=True)
 
     pa = sub.add_parser("analyze", help="show the health report")
-    pa.add_argument("script")
+    pa.add_argument("script", help="a .py file or a GitHub link")
+    pa.add_argument("--pick", metavar="FILE", help="which script to use when a repo has several")
+
+    pf = sub.add_parser("fetch", help="download a GitHub repo/file/gist (runs nothing)")
+    pf.add_argument("link")
 
     pr = sub.add_parser("run", help="analyze, build the environment and run")
-    pr.add_argument("script")
+    pr.add_argument("script", help="a .py file or a GitHub link")
+    pr.add_argument("--pick", metavar="FILE", help="which script to use when a repo has several")
     pr.add_argument("--set", action="append", metavar="NAME=VALUE", help="fill in a form field")
     pr.add_argument("--extra", action="append", metavar="PACKAGE", help="extra pip package to install")
     pr.add_argument("--timeout", type=float, help="stop the script after N seconds")
@@ -146,14 +205,16 @@ def main() -> None:
     pr.add_argument("--verbose", action="store_true", help="show full error tracebacks")
 
     pg = sub.add_parser("gui", help="open the S2G window")
-    pg.add_argument("script", nargs="?")
+    pg.add_argument("script", nargs="?", help="a .py file or a GitHub link")
     sub.add_parser("install-launcher", help="add S2G to your app menu and right-click 'Open with'")
 
     sub.add_parser("envs", help="list cached environments")
 
     a = p.parse_args()
     if a.cmd == "analyze":
-        show(a.script)
+        show(resolve_script(a.script, a.pick))
+    elif a.cmd == "fetch":
+        sys.exit(cmd_fetch(a))
     elif a.cmd == "gui":
         from .gui import main as gui_main
         sys.exit(gui_main([a.script] if a.script else []))

@@ -295,3 +295,25 @@ def test_real_install_and_bad_package(tmp_path):
     assert "s2g_no_such_pkg_zz9" in env.failed_packages
     assert "PyPI" in env.failed_packages["s2g_no_such_pkg_zz9"]
     assert "six" in {k.lower() for k in env.installed}
+
+
+def test_mutually_exclusive_switches_become_one_choice():
+    from s2gui.analyzer import analyze
+    from s2gui.runner.command import build_plan
+    r = analyze(str(Path(__file__).parent / "samples" / "mutex_modes.py"))
+    names = {f.name: f for f in r.inputs}
+    assert "passive" not in names and "active" not in names
+    mode = names["passive_or_active"]
+    assert mode.widget == "dropdown" and mode.choices == ["Passive", "Active"]
+    assert build_plan(r, {"target": "x", "passive_or_active": "Active"}).args == ["x", "--active"]
+    assert build_plan(r, {"target": "x"}).args == ["x"]
+
+
+def test_mutually_exclusive_mixed_group_rejects_two():
+    import pytest as _pt
+    from s2gui.analyzer import analyze
+    from s2gui.runner.command import build_plan
+    r = analyze(str(Path(__file__).parent / "samples" / "mutex_modes.py"))
+    with _pt.raises(ValueError, match="only accepts one"):
+        build_plan(r, {"target": "x", "from_json": "a.json", "live": True})
+    assert build_plan(r, {"target": "x", "live": True}).args == ["x", "--live"]

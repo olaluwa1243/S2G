@@ -76,27 +76,91 @@ def typosquat_warnings(packages: list[str]) -> list[Finding]:
     return out
 
 
-def _local_modules(script: Path) -> set[str]:
+ORIGIN_FILE = ".s2g-origin.json"  # written by s2gui.intake at the top of every download
+
+
+def project_root(script: Path, max_up: int = 6) -> Path:
+    """Top folder of a project S2G downloaded (marked with .s2g-origin.json).
+
+    For your own local scripts this is just the script's folder: climbing up
+    on its own would let an unrelated requirements.txt or pyproject higher up
+    sneak packages into the env.
+    """
+    d = script.resolve().parent
+    for _ in range(max_up + 1):
+        if (d / ORIGIN_FILE).exists():
+            return d
+        if d.parent == d:
+            break
+        d = d.parent
+    return script.resolve().parent
+
+
+def _modules_in(folder: Path) -> set[str]:
     names = set()
-    for p in script.parent.iterdir():
+    try:
+        entries = list(folder.iterdir())
+    except OSError:
+        return names
+    for p in entries:
         if p.suffix == ".py":
             names.add(p.stem)
-        elif p.is_dir() and (p / "__init__.py").exists():
+        elif p.is_dir() and ((p / "__init__.py").exists() or any(p.glob("*.py"))):
             names.add(p.name)
     return names
 
 
+def _local_modules(script: Path) -> set[str]:
+    root = project_root(script)
+    names = _modules_in(script.parent) | _modules_in(root)
+    if (root / "src").is_dir():
+        names |= _modules_in(root / "src")
+    origin = root / ORIGIN_FILE
+    if origin.is_file():  # parts of the repo S2G knows about but couldn't download
+        try:
+            import json
+            names |= set(json.loads(origin.read_text()).get("local", []))
+        except (OSError, ValueError):
+            pass
+    return names
+
+
+def _req_name(line: str) -> str | None:
+    line = line.split(" #")[0].split("#")[0].strip() if not line.startswith("#") else ""
+    if not line or line.startswith("-") or "://" in line or " @ " in line:
+        return None
+    name = re.split(r"[<>=!~\[; ]", line, maxsplit=1)[0].strip()
+    return name or None
+
+
 def _read_requirements(script: Path) -> list[str]:
-    req = script.parent / "requirements.txt"
-    if not req.exists():
-        return []
-    pkgs = []
-    for line in req.read_text(errors="ignore").splitlines():
-        line = line.split("#")[0].strip()
-        if not line or line.startswith("-"):
-            continue
-        pkgs.append(re.split(r"[<>=!~\[; ]", line, maxsplit=1)[0])
-    return pkgs
+    """requirements.txt next to the script, else at the project root; plus pyproject deps."""
+    root = project_root(script)
+    pkgs: list[str] = []
+    for folder in dict.fromkeys([script.parent, root]):
+        req = folder / "requirements.txt"
+        if req.is_file():
+            for line in req.read_text(errors="ignore").splitlines():
+                n = _req_name(line)
+                if n:
+                    pkgs.append(n)
+            break
+    pyproject = root / "pyproject.toml"
+    if pyproject.is_file():
+        try:
+            import tomllib
+        except ImportError:  # Python 3.10
+            tomllib = None
+        if tomllib:
+            try:
+                data = tomllib.loads(pyproject.read_text(errors="ignore"))
+                for dep in data.get("project", {}).get("dependencies", []) or []:
+                    n = _req_name(str(dep))
+                    if n:
+                        pkgs.append(n)
+            except (tomllib.TOMLDecodeError, AttributeError):
+                pass
+    return list(dict.fromkeys(pkgs))
 
 
 def detect(tree: ast.Module, script: Path) -> tuple[list[Dependency], list[str], list[Finding]]:
@@ -124,14 +188,16 @@ def detect(tree: ast.Module, script: Path) -> tuple[list[Dependency], list[str],
         if root in stdlib:
             deps.append(Dependency(root, None, "stdlib"))
         elif root in local:
-            deps.append(Dependency(root, None, "local", "a file next to the script"))
+            deps.append(Dependency(root, None, "local", "part of the same project"))
         else:
             deps.append(Dependency(key, IMPORT_TO_PIP.get(key, key), "third-party"))
 
     # requirements.txt wins: it has the real pip names
-    for pkg in _read_requirements(script):
-        if not any(d.pip_name and d.pip_name.lower() == pkg.lower() for d in deps):
-            deps.append(Dependency(pkg, pkg, "third-party", "from requirements.txt"))
+    def norm(n: str) -> str:
+        return re.sub(r"[-_.]+", "-", n).lower()
+    for pkg in (_read_requirements(script) if script.exists() else []):
+        if not any(d.pip_name and norm(d.pip_name) == norm(pkg) for d in deps):
+            deps.append(Dependency(pkg, pkg, "third-party", "from the project's requirements"))
 
     tools: list[str] = []
     for d in deps:
