@@ -333,3 +333,17 @@ def test_mutex_choice_in_form(win):
     win.script.run_btn.click()
     assert pump(lambda: finished(win))
     assert "mode: active" in win.runner.script_text()
+
+
+def test_console_renders_colors_and_hides_codes(win, tmp_path):
+    p = write(tmp_path, "colors.py", r'''
+        print("\x1b[32m[+]\x1b[0m found")
+        print("Try: \x1b]8;;https://x.org/go\x1b\\https://x.org\x1b]8;;\x1b\\")
+    ''')
+    win.open_script(p)
+    win.script.run_btn.click()
+    assert pump(lambda: finished(win))
+    text = win.runner.console.toPlainText()
+    assert "[+] found" in text and "Try: https://x.org" in text and "]8;;" not in text
+    assert "\x1b" not in win.runner.script_text()
+    shot(win, "40_colors")

@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QApplication, QFileDialog, QHBoxLayout, QLabel, Q
                                QPushButton, QVBoxLayout, QWidget)
 
 from ..runner import StderrFilter
+from ..runner.output import AnsiStream
 
 _SECRET = re.compile(r"(password|passwd|token|secret|api[ _-]?key|pin\b)", re.I)
 
@@ -32,12 +33,14 @@ class Console(QPlainTextEdit):
         super().clear()
         self._cr_pending = False
 
-    def write(self, text: str, kind: str = "out") -> None:
+    def write(self, text: str, kind: str = "out", color: str | None = None, bold: bool = False) -> None:
         cur = self.textCursor()
         cur.movePosition(QTextCursor.MoveOperation.End)
         fmt = QTextCharFormat()
-        if COLORS.get(kind):
-            fmt.setForeground(QColor(COLORS[kind]))
+        if color or COLORS.get(kind):
+            fmt.setForeground(QColor(color or COLORS[kind]))
+        if bold:
+            fmt.setFontWeight(QFont.Weight.Bold)
         # carriage returns (progress bars): like a terminal, \r only moves to the
         # start of the line; the old text is replaced once new text arrives.
         for i, part in enumerate(text.split("\r")):
@@ -155,12 +158,14 @@ class RunView(QWidget):
         self.errfilter = StderrFilter()
         self.transcript: list[str] = []
         self.script_name = "script"
+        self.ansi = {"out": AnsiStream(), "err": AnsiStream()}
 
     # ---------------------------------------------------------------- states
     def reset(self, title: str) -> None:
         self.title.setText(title)
         self.script_name = Path(title).stem or "script"
         self.transcript = []
+        self.ansi = {"out": AnsiStream(), "err": AnsiStream()}
         self.command.clear()
         self.console.clear()
         self.banner.hide()
@@ -192,8 +197,7 @@ class RunView(QWidget):
         if on:
             held = self.errfilter.take_pending()  # e.g. getpass() prompt on stderr
             if held:
-                self.console.write(held, "err")
-                self.transcript.append(held)
+                self._emit(held, "err")
             p = prompt.strip() or "Script is waiting for input"
             self.prompt.setText(f"❓ {p[:80]}")
             secret = bool(_SECRET.search(p))
@@ -217,15 +221,23 @@ class RunView(QWidget):
             text = self.errfilter.feed(text)
             if not text:
                 return
-        self.transcript.append(text)
-        self.console.write(text, stream)
+        self._emit(text, stream)
+
+    def _emit(self, text: str, stream: str) -> None:
+        """Script output: colors rendered, other terminal codes (links, titles) cleaned out."""
+        for piece, color, bold in self.ansi.get(stream, self.ansi["out"]).feed(text):
+            self.transcript.append(piece)
+            self.console.write(piece, stream, color, bold)
 
     def flush_errors(self) -> None:
         """Release whatever the stderr filter was still holding (end of run)."""
         rest = self.errfilter.flush()
         if rest:
-            self.transcript.append(rest)
-            self.console.write(rest, "err")
+            self._emit(rest, "err")
+        for stream, a in self.ansi.items():
+            for piece, color, bold in a.flush():
+                self.transcript.append(piece)
+                self.console.write(piece, stream, color, bold)
 
     def script_text(self) -> str:
         """Only what the script itself printed, with progress-bar redraws collapsed."""

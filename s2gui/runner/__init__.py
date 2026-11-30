@@ -20,7 +20,7 @@ from typing import Callable, Optional
 
 from .command import MissingValueError, Plan, build_plan, patch_constants
 from .crash import Crash, parse_traceback
-from .output import StderrFilter
+from .output import StderrFilter, strip_ansi
 
 __all__ = ["ScriptRun", "RunResult", "Plan", "build_plan", "patch_constants",
            "MissingValueError", "Crash", "StderrFilter"]
@@ -96,7 +96,14 @@ class ScriptRun:
     # ------------------------------------------------------------ lifecycle
     def start(self) -> None:
         env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8",
-               "PYTHONPATH": str(self.plan.cwd), **self.extra_env}
+               "PYTHONPATH": str(self.plan.cwd),
+               # S2G renders colors, so let tools (rich, click, pytest...) use them
+               "FORCE_COLOR": "1", "CLICOLOR_FORCE": "1", "PY_COLORS": "1",
+               "PYTHON_COLORS": "0",  # ...but keep Python's own tracebacks plain for the crash translator
+               **self.extra_env}
+        if env.get("NO_COLOR"):  # the user's own "no colors please" still wins
+            for k in ("FORCE_COLOR", "CLICOLOR_FORCE", "PY_COLORS"):
+                env.pop(k, None)
         env.pop("VIRTUAL_ENV", None)  # don't leak S2G's own venv into the script
         self._t0 = time.time()
         self.proc = subprocess.Popen(
@@ -127,7 +134,7 @@ class ScriptRun:
         err = "".join(self._buf_err)
         crash = None
         if code != 0 and not self._stopped:
-            crash = parse_traceback(err, os.path.basename(str(self.plan.script)).replace(".s2g_run_", "").replace("_s2g_run_", ""))
+            crash = parse_traceback(strip_ansi(err), os.path.basename(str(self.plan.script)).replace(".s2g_run_", "").replace("_s2g_run_", ""))
         return RunResult(code, time.time() - self._t0, self._stopped, crash,
                          "".join(self._buf_out), err)
 

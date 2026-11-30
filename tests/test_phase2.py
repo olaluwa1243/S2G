@@ -354,3 +354,16 @@ def test_package_script_runs_with_dash_m(tmp_path):
     run.start()
     assert run.wait().success and "quick check sosa 2" in "".join(out)
     assert not list((proj / "sleuth").glob("_s2g_run_*"))  # temp copy cleaned up
+
+
+def test_ansi_stream_colors_links_and_split_codes():
+    from s2gui.runner.output import AnsiStream, strip_ansi
+    a = AnsiStream()
+    assert a.feed("\x1b[1;92m[+]\x1b[0m site\n") == [("[+]", "#56d364", True), (" site\n", None, False)]
+    # sherlock's OSC 8 hyperlink: keep the visible text only
+    assert strip_ansi("Try: \x1b]8;;https://x.org/go\x1b\\https://x.org\x1b]8;;\x1b\\\n") == "Try: https://x.org\n"
+    b = AnsiStream()
+    assert b.feed("hi \x1b[3") == [("hi ", None, False)]           # code split across reads
+    assert b.feed("1mred\x1b[0m") == [("red", "#f85149", False)]
+    assert strip_ansi("\x1b[2K\x1b[1Gdone") == "done"
+    assert AnsiStream().feed("odd \x1bz text") == [("odd z text", None, False)]

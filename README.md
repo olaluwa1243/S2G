@@ -29,6 +29,7 @@ s2g install-launcher             # add S2G to your app menu + right-click "Open 
    script asks something (masked for passwords/PINs), Stop button, and a result banner.
    Crashes show a plain-English explanation first, with the raw error behind "Show technical details".
    If a module is missing, one click installs it and runs again.
+   Terminal colors are shown as real colors; hyperlink codes and other terminal control junk are cleaned out.
    "Copy output" and "Save output…" grab only what the script printed (no setup lines), with
    progress-bar redraws collapsed to their final state.
 
@@ -128,7 +129,7 @@ s2gui/
   runner/          Phase 2: command building, live process, output filter, crash translator
   gui/             Phase 3: window, form builder, run screen, background workers, saved state
   intake/          Phase 4: link parsing, safe download + unpack, picking the script
-tests/             86 tests (GUI ones drive the real window headlessly; intake ones use a fake
+tests/             88 tests (GUI ones drive the real window headlessly; intake ones use a fake
                    GitHub on localhost, so the suite never touches the internet)
 ```
 
