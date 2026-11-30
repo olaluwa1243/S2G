@@ -80,7 +80,8 @@ def test_home_and_recent(win, tmp_path):
 
 
 def test_full_run_with_form(win, tmp_path):
-    from PIL import Image
+    # the test itself needs Pillow to make a sample image (the script gets its own copy in its env)
+    Image = pytest.importorskip("PIL.Image")
     pics = tmp_path / "pics"
     pics.mkdir()
     Image.new("RGB", (1200, 900), "orange").save(pics / "a.png")
