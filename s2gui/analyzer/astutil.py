@@ -92,3 +92,34 @@ def attach_parents(tree: ast.AST) -> None:
 
 def parent(node: ast.AST) -> Optional[ast.AST]:
     return getattr(node, "_s2g_parent", None)
+
+
+def choice_values(node: Optional[ast.AST], tree: ast.AST) -> Any:
+    """choices=[...] or a name/list()/sorted()/.keys() of a module-level literal (dict -> its keys)."""
+    if node is None:
+        return None
+    val = literal(node)
+    if val is None:
+        inner = node
+        if isinstance(inner, ast.Call) and not inner.keywords and len(inner.args) == 1 and \
+                isinstance(inner.func, ast.Name) and inner.func.id in ("list", "tuple", "sorted", "set"):
+            inner = inner.args[0]
+        if isinstance(inner, ast.Call) and isinstance(inner.func, ast.Attribute) and \
+                inner.func.attr == "keys" and not inner.args:
+            inner = inner.func.value
+        if inner is not node:
+            val = literal(inner)
+        if val is None and isinstance(inner, ast.Name):
+            for st in getattr(tree, "body", []):
+                if isinstance(st, ast.Assign) and any(isinstance(t, ast.Name) and t.id == inner.id
+                                                      for t in st.targets):
+                    val = literal(st.value)
+                    if val is None and isinstance(st.value, ast.Dict):
+                        val = [literal(k) for k in st.value.keys]
+                        val = None if any(v is None for v in val) else val
+    if isinstance(val, dict):
+        val = list(val)
+    if isinstance(val, (list, tuple, set)) and all(isinstance(v, (str, int, float)) for v in val):
+        is_sorted = isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "sorted"
+        return sorted(val) if isinstance(val, set) or is_sorted else list(val)
+    return None

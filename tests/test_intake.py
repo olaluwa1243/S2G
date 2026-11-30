@@ -81,11 +81,16 @@ def test_fetch_repo_then_analyze(gh):
     assert any("Unpacking" in l for l in logs)
 
 
-def test_fetch_twice_replaces(gh):
+def test_fetch_twice_reuses_unless_fresh(gh):
+    logs = []
     a = fetch(parse_link("me/tool"))
     (a.folder / "junk.py").write_text("x")
-    b = fetch(parse_link("me/tool"))
-    assert a.folder == b.folder and not (b.folder / "junk.py").exists()
+    b = fetch(parse_link("me/tool"), log=logs.append)
+    assert b.folder == a.folder and (b.folder / "junk.py").exists() and b.bytes == 0
+    assert any("Using the copy downloaded today" in x for x in logs)
+    assert [e.path for e in b.entries] == [e.path for e in a.entries]
+    c = fetch(parse_link("me/tool"), fresh=True)
+    assert c.folder == a.folder and not (c.folder / "junk.py").exists() and c.bytes > 0
     assert not b.folder.with_name(b.folder.name + ".partial").exists()
 
 

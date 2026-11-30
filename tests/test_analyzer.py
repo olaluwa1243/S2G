@@ -135,3 +135,30 @@ def test_labels_are_acronym_aware():
     assert L("OUTPUT_DIR") == "Output dir"
     assert L("input_folder") == "Input folder"
     assert L("") == "Value"
+
+
+def test_messages_mentioning_sudo_are_not_commands(tmp_path):
+    from s2gui.analyzer import analyze
+    p = tmp_path / "m.py"
+    p.write_text('"""Run with sudo if needed."""\nimport argparse, logging, os\n'
+                 'ap = argparse.ArgumentParser(description="needs sudo apt install x")\n'
+                 'print("Install it with: sudo apt install nmap")\nlogging.warning("never sudo rm -rf /")\n'
+                 'raise SystemExit("try sudo")\n')
+    r = analyze(str(p))
+    assert not [s for s in r.security if s.category == "admin"], r.security
+    p.write_text('import os\nos.system("sudo reboot")\nprint(os.popen("sudo id").read())\n')
+    assert [s for s in analyze(str(p)).security if s.category == "admin"]
+
+
+def test_choices_from_names_and_calls(tmp_path):
+    from s2gui.analyzer import analyze
+    p = tmp_path / "c.py"
+    p.write_text('import argparse\nSCANS = {"quick": 1, "full": 2}\nSPEEDS = ("slow", "fast")\n'
+                 'ap = argparse.ArgumentParser()\nap.add_argument("--scan", choices=list(SCANS))\n'
+                 'ap.add_argument("--speed", choices=SPEEDS)\nap.add_argument("--mode", choices=sorted({"b", "a"}))\n'
+                 'ap.add_argument("--k", choices=SCANS.keys())\nap.parse_args()\n')
+    f = {x.name: x for x in analyze(str(p)).inputs}
+    assert f["scan"].choices == ["quick", "full"] and f["scan"].widget == "dropdown"
+    assert f["speed"].choices == ["slow", "fast"]
+    assert f["mode"].choices == ["a", "b"]
+    assert f["k"].choices == ["quick", "full"]

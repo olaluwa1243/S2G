@@ -169,10 +169,14 @@ def scan(tree: ast.AST, lines: list[str]) -> list[Finding]:
                     break
         add(cat, sev, msg, node)
 
-    # sensitive strings
+    # sensitive strings. Text that's only shown to people (print, logging, help, errors,
+    # docstrings) can mention `sudo rm -rf` without doing it, so command patterns skip those.
+    shown = _message_strings(tree, aliases)
     for node in ast.walk(tree):
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
             for pat, cat, sev, msg in SENSITIVE_PATTERNS:
+                if cat in COMMAND_CATS and id(node) in shown:
+                    continue
                 if pat.search(node.value):
                     add(cat, sev, msg, node)
 
@@ -185,6 +189,42 @@ def scan(tree: ast.AST, lines: list[str]) -> list[Finding]:
                     "Contains a large block of encoded data. Could be an image or a hidden payload.", node)
 
     return _dedupe(findings)
+
+
+COMMAND_CATS = {"admin", "deletes-files", "downloads-and-runs", "backdoor"}
+_SHOW_FUNCS = {"print", "input", "warnings.warn", "sys.exit", "exit", "quit"}
+_SHOW_METHODS = {"debug", "info", "warning", "warn", "error", "critical", "exception", "log",
+                 "secho", "echo", "print", "rule", "status"}
+_SHOW_KWARGS = {"help", "description", "epilog", "usage", "prompt", "msg", "message"}
+
+
+def _message_strings(tree: ast.AST, aliases) -> set[int]:
+    """ids of string constants that are only displayed: print/log args, help text, errors, docstrings."""
+    roots: list[ast.AST] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            name = resolve(node.func, aliases) or ""
+            meth = node.func.attr if isinstance(node.func, ast.Attribute) else ""
+            if name in _SHOW_FUNCS or meth in _SHOW_METHODS:
+                roots += node.args
+            roots += [k.value for k in node.keywords if k.arg in _SHOW_KWARGS]
+        elif isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call):
+            roots += node.exc.args
+        elif isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            if node.body and isinstance(node.body[0], ast.Expr) and isinstance(node.body[0].value, ast.Constant):
+                roots.append(node.body[0].value)
+    out: set[int] = set()
+    for r in roots:
+        # a message that is also a call (print(run("sudo x"))) only covers its plain text parts
+        stack = [r]
+        while stack:
+            n = stack.pop()
+            if isinstance(n, ast.Call):
+                continue
+            if isinstance(n, ast.Constant):
+                out.add(id(n))
+            stack.extend(ast.iter_child_nodes(n))
+    return out
 
 
 def scan_text(source: str) -> list[Finding]:

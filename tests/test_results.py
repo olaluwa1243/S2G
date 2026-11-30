@@ -136,3 +136,30 @@ def test_cli_pin_run_unpin(tmp_path, monkeypatch, capsys):
     assert code == 0 and "hi Sosa" in out, out
     code, out = s2g("unpin", "hello")
     assert code == 0 and not store.apps()
+
+
+def test_headline_handles_timezone_and_plain_completed():
+    out = ("2026-11-30T17:46:20.827161+0100 INFO Completed enumeration for domain: fast.com\n\n"
+           "2026-11-30T17:46:20.827974+0100 INFO Saving records to JSON file: out.json\n")
+    assert rs.headline(out) == "Completed enumeration for domain: fast.com"
+    assert rs.headline("2026-01-01T10:00:00Z INFO Found 12 hosts\n") == "Found 12 hosts"
+
+
+def test_cli_relative_output_lands_where_you_are(tmp_path, monkeypatch, capsys):
+    import sys
+    monkeypatch.setenv("S2G_HOME", str(tmp_path / "home"))
+    from s2gui import __main__ as cli
+    tool = tmp_path / "tooldir"
+    tool.mkdir()
+    (tool / "w.py").write_text("import argparse\nap = argparse.ArgumentParser()\n"
+                               "ap.add_argument('--output-file', required=True)\na = ap.parse_args()\n"
+                               "open(a.output_file, 'w').write('ok')\n")
+    here = tmp_path / "here"
+    here.mkdir()
+    monkeypatch.chdir(here)
+    monkeypatch.setattr(sys, "argv", ["s2g", "run", str(tool / "w.py"), "--set", "output_file=res.txt",
+                                      "--no-vuln-check"])
+    with pytest.raises(SystemExit) as e:
+        cli.main()
+    assert e.value.code == 0, capsys.readouterr().out
+    assert (here / "res.txt").read_text() == "ok" and not (tool / "res.txt").exists()

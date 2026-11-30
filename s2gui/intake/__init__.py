@@ -455,11 +455,41 @@ def downloads_dir() -> Path:
     return d
 
 
+REUSE_DAYS = 7
+
+
+def _reuse(src: Source, root: Path, log: Log) -> Optional[Fetched]:
+    """A copy downloaded in the last week is reused instead of downloading it again."""
+    origin = root / ORIGIN_FILE
+    try:
+        age = time.time() - origin.stat().st_mtime
+        info = json.loads(origin.read_text())
+    except (OSError, ValueError):
+        return None
+    if age > REUSE_DAYS * 86400 or info.get("url") != src.url:
+        return None
+    hint = ""
+    if src.kind == "file" and src.path:
+        hint = src.path if (root / src.path).is_file() else PurePosixPath(src.path).name
+    elif src.kind not in ("repo", "gist"):
+        hint = PurePosixPath(urllib.parse.urlparse(src.url).path).name
+    entries = find_entries(root, src.repo, hint)
+    if not entries:
+        return None
+    when = "today" if age < 86400 else f"{int(age // 86400)} day(s) ago"
+    log(f"♻️  Using the copy downloaded {when} (add --fresh to download it again)")
+    return Fetched(src, root, entries, list(info.get("notes") or []), 0, 0.0)
+
+
 def fetch(src: Source, log: Log = lambda s: None, cancel: Optional[threading.Event] = None,
-          dest_root: Optional[Path] = None) -> Fetched:
+          dest_root: Optional[Path] = None, fresh: bool = False) -> Fetched:
     """Download src into its own folder and list the scripts in it. Runs nothing."""
     t0 = time.time()
     root = (dest_root or downloads_dir()) / src.slug
+    if not fresh:
+        again = _reuse(src, root, log)
+        if again:
+            return again
     tmp = root.with_name(root.name + ".partial")
     if tmp.exists():
         shutil.rmtree(tmp)

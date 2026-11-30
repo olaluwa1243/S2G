@@ -33,13 +33,13 @@ def _parse_sets(pairs: list[str]) -> dict[str, str]:
     return out
 
 
-def resolve_script(arg: str, pick: str | None = None) -> str:
+def resolve_script(arg: str, pick: str | None = None, fresh: bool = False) -> str:
     """A local path stays as it is; a link is downloaded first and the best script chosen."""
     from .intake import FetchError, fetch, looks_like_link, parse_link
     if not looks_like_link(arg):
         return arg
     try:
-        got = fetch(parse_link(arg), log=print)
+        got = fetch(parse_link(arg), log=print, fresh=fresh)
     except FetchError as e:
         sys.exit(f"❌ {e}")
     if pick:
@@ -68,7 +68,7 @@ def resolve_script(arg: str, pick: str | None = None) -> str:
 def cmd_fetch(a: argparse.Namespace) -> int:
     from .intake import FetchError, fetch, parse_link
     try:
-        got = fetch(parse_link(a.link), log=print)
+        got = fetch(parse_link(a.link), log=print, fresh=a.fresh)
     except FetchError as e:
         print(f"❌ {e}")
         return 1
@@ -112,7 +112,7 @@ def cmd_pin(a: argparse.Namespace) -> int:
     from .gui.apps import guess_icon, suggest_name
     from . import sandbox as sb
     from .intake import origin_of
-    script = resolve_script(a.script, a.pick)
+    script = resolve_script(a.script, a.pick, a.fresh)
     path = Path(script).expanduser().resolve()
     if not path.is_file():
         print(f"❌ Can't find {script}")
@@ -180,7 +180,7 @@ def cmd_run(a: argparse.Namespace) -> int:
         if app.get("trusted"):
             a.i_trust_this = True
         print(f"{app.get('icon', '🧩')} {app['name']}")
-    a.script = resolve_script(a.script, a.pick)
+    a.script = resolve_script(a.script, a.pick, a.fresh)
     report = analyze(a.script)
     print(f"\n🔎 {a.script}: {report.interface} interface, {len(report.inputs)} input(s), "
           f"risk {BADGE[report.risk_level]}")
@@ -209,6 +209,8 @@ def cmd_run(a: argparse.Namespace) -> int:
         if f.required and f.default is None:
             hint = f" ({', '.join(map(str, f.choices))})" if f.choices else ""
             values[f.name] = input(f"   {f.label}{hint}: ")
+    from .runner.command import anchor_relative
+    values = anchor_relative(report, values, Path.cwd())
     try:
         plan = build_plan(report, values)
     except (MissingValueError, ValueError) as e:
@@ -347,13 +349,16 @@ def main() -> None:
     sub = p.add_subparsers(dest="cmd", required=True)
 
     pa = sub.add_parser("analyze", help="show the health report")
+    pa.add_argument("--fresh", action="store_true", help="download links again even if S2G has a recent copy")
     pa.add_argument("script", help="a .py file or a GitHub link")
     pa.add_argument("--pick", metavar="FILE", help="which script to use when a repo has several")
 
     pf = sub.add_parser("fetch", help="download a GitHub repo/file/gist (runs nothing)")
+    pf.add_argument("--fresh", action="store_true", help="download links again even if S2G has a recent copy")
     pf.add_argument("link")
 
     pr = sub.add_parser("run", help="analyze, build the environment and run")
+    pr.add_argument("--fresh", action="store_true", help="download links again even if S2G has a recent copy")
     pr.add_argument("script", help='a .py file, a GitHub link, or a saved app: @"name"')
     pr.add_argument("--pick", metavar="FILE", help="which script to use when a repo has several")
     pr.add_argument("--set", action="append", metavar="NAME=VALUE", help="fill in a form field")
@@ -379,6 +384,7 @@ def main() -> None:
     sub.add_parser("apps", help="list your saved apps")
 
     pp = sub.add_parser("pin", help="save a script as an app with preset values")
+    pp.add_argument("--fresh", action="store_true", help="download links again even if S2G has a recent copy")
     pp.add_argument("script", help="a .py file or a GitHub link")
     pp.add_argument("--name", help="app name (default: guessed from the script)")
     pp.add_argument("--icon", help="an emoji for the tile")
@@ -395,7 +401,7 @@ def main() -> None:
 
     a = p.parse_args()
     if a.cmd == "analyze":
-        show(resolve_script(a.script, a.pick))
+        show(resolve_script(a.script, a.pick, a.fresh))
     elif a.cmd == "fetch":
         sys.exit(cmd_fetch(a))
     elif a.cmd == "apps":

@@ -84,11 +84,12 @@ def changes(before: Snapshot, after: Snapshot) -> list[Change]:
 
 # ---------------------------------------------------------------- the summary line
 _LOG_PREFIX = re.compile(
-    r"^\s*(\d{4}-\d\d-\d\d[ T][\d:,.]+\s*)?(\[[^\]]*\]\s*)*(INFO|DEBUG|WARNING|ERROR)?[:\s\]-]*", re.I)
+    r"^\s*(\d{4}-\d\d-\d\d[ T][\d:,.]+(Z|[+-]\d\d:?\d\d)?\s*)?(\[[^\]]*\]\s*)*(INFO|DEBUG|WARNING|ERROR)?[:\s\]-]*", re.I)
 _SUMMARY = re.compile(
     r"\b(total|found|done|saved|wrote|written|created|exported|downloaded|processed|complete[d]?|"
     r"finished|results?|matches|hits|scanned|converted|resized|generated|success(?:ful)?)\b", re.I)
 _NUMBER = re.compile(r"\d")
+_DONE_START = re.compile(r"^(all\s+)?(completed?|finished|done|success(ful(ly)?)?)\b", re.I)
 _NOISE = re.compile(r"\b(sleeping|requesting|traceback|error|exception|warning|timestamp)\b", re.I)
 
 
@@ -101,6 +102,10 @@ def headline(output: str, max_len: int = 110) -> Optional[str]:
         if len(text) < 4 or _NOISE.search(text):
             continue
         if _SUMMARY.search(text) and _NUMBER.search(text):
+            return text if len(text) <= max_len else text[:max_len - 1] + "…"
+    for line in reversed(lines[-8:]):  # no counts anywhere: settle for a plain "Completed ..." line
+        text = _LOG_PREFIX.sub("", line).strip(" -:=*#>")
+        if len(text) >= 8 and _DONE_START.search(text) and not _NOISE.search(text):
             return text if len(text) <= max_len else text[:max_len - 1] + "…"
     return None
 

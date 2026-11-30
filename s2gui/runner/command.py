@@ -116,6 +116,22 @@ def expand_home(report: Report, values: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def anchor_relative(report: Report, values: dict[str, Any], base: Path) -> dict[str, Any]:
+    """In a terminal, 'out.json' means 'here'. Scripts may run from their own folder, so file and
+    folder fields typed as relative paths are pinned to where you ran s2g from."""
+    def fix(v):
+        if isinstance(v, (list, tuple)):
+            return [fix(x) for x in v]
+        if not isinstance(v, str) or not v.strip() or v == "-" or "://" in v or v.startswith("~"):
+            return v
+        return v if os.path.isabs(v) else str((base / v).resolve())
+    out = dict(values)
+    for f in report.inputs:
+        if f.widget in ("file", "folder") and f.name in out:
+            out[f.name] = fix(out[f.name])
+    return out
+
+
 def build_plan(report: Report, values: dict[str, Any], workdir: Optional[Path] = None) -> Plan:
     """values: {field.name: value}. Missing optional fields fall back to the script's defaults."""
     script = Path(report.script).resolve()

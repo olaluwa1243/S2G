@@ -10,7 +10,7 @@ import ast
 import re
 from typing import Optional
 
-from .astutil import build_import_map, dotted, kwarg, literal, parent, resolve
+from .astutil import build_import_map, choice_values, dotted, kwarg, literal, parent, resolve
 from .report import InputField
 
 GUI_LIBS = {"tkinter", "PyQt5", "PyQt6", "PySide2", "PySide6", "wx", "kivy",
@@ -157,7 +157,7 @@ def _argparse(tree: ast.AST, aliases) -> list[InputField]:
         positional = not names[0].startswith("-")
         dest = literal(kwarg(node, "dest")) or (names[0] if positional else (flag or names[0])).lstrip("-").replace("-", "_")
         action = literal(kwarg(node, "action")) or ""
-        choices = literal(kwarg(node, "choices"))
+        choices = choice_values(kwarg(node, "choices"), tree)
         default = literal(kwarg(node, "default"))
         help_text = literal(kwarg(node, "help")) or ""
         nargs = literal(kwarg(node, "nargs"))
@@ -221,7 +221,7 @@ def _click(tree: ast.AST, aliases) -> list[InputField]:
             choices = None
             vtype = "bool" if is_flag else "str"
             if isinstance(choice_node, ast.Call) and (dotted(choice_node.func) or "").endswith("Choice") and choice_node.args:
-                choices = literal(choice_node.args[0])
+                choices = choice_values(choice_node.args[0], tree)
             elif choice_node is not None:
                 vtype = _type_of(choice_node, aliases)
                 if isinstance(choice_node, ast.Call):
