@@ -317,3 +317,40 @@ def test_mutually_exclusive_mixed_group_rejects_two():
     with _pt.raises(ValueError, match="only accepts one"):
         build_plan(r, {"target": "x", "from_json": "a.json", "live": True})
     assert build_plan(r, {"target": "x", "live": True}).args == ["x", "--live"]
+
+
+def test_package_script_runs_with_dash_m(tmp_path):
+    """sherlock-style: the file imports its own package, so it must run as python -m."""
+    import shutil
+    from s2gui.analyzer import analyze
+    from s2gui.runner import ScriptRun
+    from s2gui.runner.command import build_plan, package_mode
+    proj = tmp_path / "proj"
+    shutil.copytree(Path(__file__).parent / "samples" / "pkgproject", proj)
+    script = proj / "sleuth" / "sleuth.py"
+    assert package_mode(script) == (proj.resolve(), "sleuth.sleuth")
+    assert package_mode(proj / "sleuth" / "__main__.py")[1] == "sleuth"
+    assert package_mode(proj / "sleuth" / "sites.py") is None  # plain file stays a file
+
+    r = analyze(str(script))
+    assert "sleuth" not in r.pip_packages
+    plan = build_plan(r, {"username": "sosa"})
+    assert plan.module == "sleuth.sleuth" and plan.cwd == proj.resolve()
+    assert plan.preview.startswith("python -m sleuth.sleuth")
+    out = []
+    run = ScriptRun(sys.executable, plan, on_output=lambda t, s: out.append(t))
+    run.start()
+    res = run.wait()
+    text = "".join(out)
+    assert res.success, text + res.errors
+    assert "Looking up sosa on github, gitlab | cwd: proj" in text
+
+    # changed settings in a package file: patched copy lives inside the package
+    q = analyze(str(proj / "sleuth" / "quick.py"))
+    plan = build_plan(q, {"TARGET_USER": "sosa"})
+    assert plan.module == "sleuth._s2g_run_quick"
+    out.clear()
+    run = ScriptRun(sys.executable, plan, on_output=lambda t, s: out.append(t))
+    run.start()
+    assert run.wait().success and "quick check sosa 2" in "".join(out)
+    assert not list((proj / "sleuth").glob("_s2g_run_*"))  # temp copy cleaned up

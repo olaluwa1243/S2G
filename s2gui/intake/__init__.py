@@ -378,8 +378,11 @@ def find_entries(root: Path, repo_name: str = "", hint: str = "", limit: int = 3
         score -= len(dirs)
         if any(d.lower() in LOW_DIRS for d in dirs):
             score -= 4
-        if name == "__main__.py" or re.search(r"^\s*from\s+\.", text, re.M):
-            score -= 4  # relative imports: running the file directly usually breaks
+        in_package = (p.parent / "__init__.py").exists()
+        if name == "__main__.py" and not re.search(r"\b(argparse|click|typer)\b", text):
+            score -= 4  # usually a one-line wrapper; the real options live in another file
+        elif re.search(r"^\s*from\s+\.", text, re.M) and not in_package:
+            score -= 4  # relative imports outside a package can't work at all
         if score > 0 or (hint and str(rel) == hint):
             out.append(Entry(p, score, why))
 

@@ -158,6 +158,11 @@ def _read_requirements(script: Path) -> list[str]:
                     n = _req_name(str(dep))
                     if n:
                         pkgs.append(n)
+                poetry = data.get("tool", {}).get("poetry", {}).get("dependencies", {}) or {}
+                for name, spec in poetry.items():
+                    if name.lower() == "python" or (isinstance(spec, dict) and spec.get("optional")):
+                        continue
+                    pkgs.append(name)
             except (tomllib.TOMLDecodeError, AttributeError):
                 pass
     return list(dict.fromkeys(pkgs))

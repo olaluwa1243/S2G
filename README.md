@@ -111,7 +111,7 @@ Paste any of these on the Home screen (or pass them to `s2g gui|run|analyze|fetc
 
 - **Nothing downloaded is run.** Archives are unpacked with strict checks: no absolute paths, no `..`, no symlinks, nothing marked executable, 150 MB download / 500 MB unpacked / 20k files caps.
 - **Picks the script for you:** main block, takes input, named `main`/`cli`/after the repo, run in the README, listed in `pyproject` scripts. Tests, setup files and examples rank low. If it's not obvious, you choose from a list.
-- **Knows the project:** imports of the repo's own files aren't pip-installed; the repo's `requirements.txt` and `pyproject` dependencies are.
+- **Knows the project:** imports of the repo's own files aren't pip-installed; the repo's `requirements.txt` and `pyproject` dependencies (PEP 621 or Poetry) are. Package scripts run with `python -m` automatically.
 - **Marks internet code:** a banner shows where a script came from, and anything medium risk or higher needs an "I trust this" tick.
 - Downloads live in `~/.local/share/s2g/downloads/`. Fetching the same link again replaces the old copy.
 - Public code only for now (no private repos).
@@ -128,14 +128,15 @@ s2gui/
   runner/          Phase 2: command building, live process, output filter, crash translator
   gui/             Phase 3: window, form builder, run screen, background workers, saved state
   intake/          Phase 4: link parsing, safe download + unpack, picking the script
-tests/             85 tests (GUI ones drive the real window headlessly; intake ones use a fake
+tests/             86 tests (GUI ones drive the real window headlessly; intake ones use a fake
                    GitHub on localhost, so the suite never touches the internet)
 ```
 
 ## Known limits (for now)
 
 - No sandbox yet: scripts run with your normal user permissions. That's Phase 5. The risk gate is the protection until then.
-- Scripts run from their own folder. Repos that expect to be installed as a package (`pip install .`) or run as `python -m pkg` aren't handled yet.
+- Package scripts (inside a folder with `__init__.py` that use relative imports or import their own package, like Sherlock) run as `python -m pkg.module` from the project root. Everything else runs as a plain file from its own folder.
+- Repos that need `pip install .` itself (compiled extensions, entry points only) aren't handled yet.
 - Crash translator covers the common errors. AI explanations come in Phase 6.
 
 ## Roadmap

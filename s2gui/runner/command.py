@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ast
+import re
 import shlex
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -24,6 +25,38 @@ class Plan:
     cwd: Path                    # run from the script's own folder
     preview: str = ""            # human-readable command, for the "advanced" view
     notes: list[str] = field(default_factory=list)
+    module: Optional[str] = None # set -> run as `python -m module` from cwd (package scripts)
+
+
+def package_mode(script: Path) -> Optional[tuple[Path, str]]:
+    """(import root, dotted module) when a file only works when run as part of its package.
+
+    That's a file inside a package folder that uses relative imports, imports its
+    own package by name (sherlock_project/sherlock.py does), or is a __main__.py.
+    Plain scripts that happen to sit in a package keep running as files.
+    """
+    script = script.resolve()
+    if not (script.parent / "__init__.py").exists():
+        return None
+    parts = [script.stem]
+    d = script.parent
+    while (d / "__init__.py").exists():
+        parts.insert(0, d.name)
+        d = d.parent
+    if not all(p.isidentifier() for p in parts):
+        return None
+    try:
+        text = script.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return None
+    top = parts[0]
+    needs = (script.name == "__main__.py"
+             or re.search(r"^\s*from\s+\.", text, re.M)
+             or re.search(rf"^\s*(from|import)\s+{re.escape(top)}\b", text, re.M))
+    if not needs:
+        return None
+    module = ".".join(parts[:-1]) if script.name == "__main__.py" else ".".join(parts)
+    return d, module
 
 
 def _coerce(f: InputField, v: Any) -> Any:
@@ -131,18 +164,35 @@ def build_plan(report: Report, values: dict[str, Any], workdir: Optional[Path] =
 
     args = [a for _, vals in sorted(positionals, key=lambda p: p[0]) for a in vals] + flags
 
+    pkg = package_mode(script)
     run_script = script
+    module = pkg[1] if pkg else None
     if constants:
-        run_script = patch_constants(script, constants, workdir or script.parent)
-        notes.append("Settings at the top of the script were changed for this run only. "
-                     "Your original file wasn't touched.")
+        if pkg and script.name == "__main__.py":
+            notes.append("Settings inside __main__.py can't be changed when it runs as a package. "
+                         "The script's own values were used.")
+        elif pkg:  # the copy has to sit inside the package so `-m` can import it
+            run_script = patch_constants(script, constants, script.parent, prefix="_s2g_run_")
+            module = pkg[1].rsplit(".", 1)[0] + "." + run_script.stem
+        else:
+            run_script = patch_constants(script, constants, workdir or script.parent)
+        if run_script is not script:
+            notes.append("Settings at the top of the script were changed for this run only. "
+                         "Your original file wasn't touched.")
 
-    preview = " ".join(shlex.quote(x) for x in ["python", script.name, *args])
-    return Plan(script=run_script, args=args, answers=answers, cwd=script.parent,
-                preview=preview, notes=notes)
+    if pkg:
+        cwd = pkg[0]
+        preview = " ".join(shlex.quote(x) for x in ["python", "-m", pkg[1], *args])
+        notes.append(f"Runs as part of its package (python -m {pkg[1]}), the way its authors intended.")
+    else:
+        cwd = script.parent
+        preview = " ".join(shlex.quote(x) for x in ["python", script.name, *args])
+    return Plan(script=run_script, args=args, answers=answers, cwd=cwd,
+                preview=preview, notes=notes, module=module)
 
 
-def patch_constants(script: Path, new_values: dict[str, Any], workdir: Path) -> Path:
+def patch_constants(script: Path, new_values: dict[str, Any], workdir: Path,
+                    prefix: str = ".s2g_run_") -> Path:
     """Writes a copy of the script with ALL_CAPS settings replaced. Original stays untouched."""
     source = script.read_text(encoding="utf-8", errors="replace")
     lines = source.splitlines(keepends=True)
@@ -163,6 +213,6 @@ def patch_constants(script: Path, new_values: dict[str, Any], workdir: Path) -> 
             first, last = lines[l1 - 1], lines[l2 - 1]
             lines[l1 - 1:l2] = [first[:c1] + text + last[c2:]]
     workdir.mkdir(parents=True, exist_ok=True)
-    out = workdir / f".s2g_run_{script.name}"
+    out = workdir / f"{prefix}{script.name}"
     out.write_text("".join(lines), encoding="utf-8")
     return out

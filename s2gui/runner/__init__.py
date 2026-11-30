@@ -100,7 +100,8 @@ class ScriptRun:
         env.pop("VIRTUAL_ENV", None)  # don't leak S2G's own venv into the script
         self._t0 = time.time()
         self.proc = subprocess.Popen(
-            [self.python, "-u", str(self.plan.script), *self.plan.args],
+            [self.python, "-u", *(["-m", self.plan.module] if self.plan.module else [str(self.plan.script)]),
+             *self.plan.args],
             cwd=str(self.plan.cwd), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, env=env, start_new_session=True,  # own process group -> clean stop
         )
@@ -126,7 +127,7 @@ class ScriptRun:
         err = "".join(self._buf_err)
         crash = None
         if code != 0 and not self._stopped:
-            crash = parse_traceback(err, os.path.basename(str(self.plan.script)).replace(".s2g_run_", ""))
+            crash = parse_traceback(err, os.path.basename(str(self.plan.script)).replace(".s2g_run_", "").replace("_s2g_run_", ""))
         return RunResult(code, time.time() - self._t0, self._stopped, crash,
                          "".join(self._buf_out), err)
 
@@ -221,7 +222,7 @@ class ScriptRun:
                 self.on_waiting(tail)
 
     def _cleanup(self) -> None:
-        if self.plan.script.name.startswith(".s2g_run_"):
+        if self.plan.script.name.startswith((".s2g_run_", "_s2g_run_")):
             try:
                 self.plan.script.unlink()
             except OSError:
