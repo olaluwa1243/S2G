@@ -189,6 +189,9 @@ def cmd_run(a: argparse.Namespace) -> int:
         print(f"⏹️  Stopped after {result.seconds:.1f}s")
     elif result.success:
         print(f"✅ Finished in {result.seconds:.1f}s")
+        if result.blocked is not None:
+            print(f"🛡️  {result.blocked.message}")
+            print("   If you trust it, run again with --allow-net")
     elif result.blocked is not None:
         b = result.blocked
         flag = {"network": "--allow-net", "read": f"--allow-read {b.path}",

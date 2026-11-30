@@ -231,3 +231,26 @@ def test_secrets_not_visible_inside(tmp_path):
     import os
     res, out = finish(s, sb.Permissions(), env=dict(os.environ, MY_TOKEN="abc"))
     assert res.success and "TOK None" in out
+
+
+def test_quiet_network_block():
+    log = "[ERROR] Error with dork. Exception HTTPSConnectionPool(host='www.google.com'): Max retries " \
+          "exceeded (Caused by NameResolutionError: Failed to resolve 'www.google.com')"
+    assert sb.quiet_network_block(log, sb.Permissions()).kind == "network"
+    assert sb.quiet_network_block(log, sb.Permissions(network=True)) is None
+    assert sb.quiet_network_block("all good", sb.Permissions()) is None
+
+
+@needs_bwrap
+def test_script_that_swallows_network_errors(tmp_path):
+    # like pagodo: catches the error, logs it, exits 0 with no results
+    s = write(tmp_path / "proj", "quiet.py", """
+        import socket
+        try:
+            socket.getaddrinfo("example.com", 443)
+        except Exception as e:
+            print("[ERROR] lookup failed:", e)
+        print("Total URLs found: 0")
+    """)
+    res, _ = finish(s, sb.Permissions())
+    assert res.success and res.blocked and res.blocked.kind == "network"

@@ -178,6 +178,10 @@ class ScriptRun:
                 blocked = explain_block(strip_ansi(err) + "\n" + strip_ansi("".join(self._buf_out)),
                                         self.sandbox, self.project)
             crash = parse_traceback(strip_ansi(err), os.path.basename(str(self.plan.script)).replace(".s2g_run_", "").replace("_s2g_run_", ""))
+        if code == 0 and self.sandbox is not None:
+            from ..sandbox import quiet_network_block
+            blocked = quiet_network_block(strip_ansi(err) + "\n" + strip_ansi("".join(self._buf_out)),
+                                          self.sandbox)
         return RunResult(code, time.time() - self._t0, self._stopped, crash,
                          "".join(self._buf_out), err, blocked)
 

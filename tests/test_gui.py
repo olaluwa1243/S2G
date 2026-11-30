@@ -394,3 +394,22 @@ def test_blocked_then_allow_and_rerun(win, tmp_path):
     # the allowance is remembered
     assert str(secret) in store.permissions(p)["read"]
     shot(win, "23_sandbox_allowed")
+
+
+@needs_bwrap
+def test_success_but_internet_blocked(win, tmp_path):
+    p = write(tmp_path, "quiet.py", """
+        import socket
+        try:
+            socket.getaddrinfo("example.com", 443)
+        except Exception as e:
+            print("[ERROR] lookup failed:", e)
+    """)
+    win.open_script(p)
+    win.script.sandbox.enable.setChecked(True)
+    win.script.sandbox.net.setChecked(False)
+    win.script.run_btn.click()
+    assert pump(lambda: finished(win), 240)
+    assert "blocked its internet" in win.runner.banner.text()
+    assert win.runner.allow_btn.isVisible()
+    shot(win, "24_sandbox_quiet_net")

@@ -484,6 +484,13 @@ class MainWindow(QMainWindow):
         details = res.errors
         if res.stopped_by_user:
             self.runner.show_result("stopped", f"⏹ Stopped after {res.seconds:.1f}s", notes, details)
+        elif res.success and res.blocked is not None:
+            self.runner.offer_allow("network", "", "🌐 Allow internet and run again")
+            body = html.escape(res.blocked.message) + "<br>If you trust this script, allow it below."
+            if notes:
+                body += "<br><br>" + notes
+            self.runner.show_result("warn", f"🛡️ Finished in {res.seconds:.1f}s, but the sandbox "
+                                            "blocked its internet", body, details)
         elif res.success:
             self.runner.show_result("good", f"✅ Finished in {res.seconds:.1f}s", notes, details)
         elif res.blocked is not None:

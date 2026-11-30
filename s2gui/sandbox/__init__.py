@@ -27,7 +27,9 @@ from typing import Optional
 from ..analyzer.report import Report
 
 # python modules that mean "needs the internet"
-NET_IMPORTS = {"requests", "httpx", "aiohttp", "urllib", "urllib3", "http", "socket", "ftplib",
+NET_IMPORTS = {"yagooglesearch", "googlesearch", "shodan", "censys", "whois", "tldextract", "pycurl",
+               "httplib2", "grequests", "mechanize", "requests_html", "cloudscraper", "tweepy", "praw",
+               "requests", "httpx", "aiohttp", "urllib", "urllib3", "http", "socket", "ftplib",
                "paramiko", "smtplib", "websocket", "websockets", "zeroconf", "scapy", "dns",
                "openai", "anthropic", "telegram", "discord", "tweepy", "boto3", "googleapiclient",
                "yt_dlp", "pytube", "selenium", "playwright", "requests_futures", "bs4", "nmap",
@@ -223,6 +225,11 @@ def bwrap_args(perms: Permissions, project: Path, python: str, scratch_home: Opt
             if os.path.isdir(d):
                 a += ["--ro-bind", d, d]
 
+        for var in ("SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"):
+            v = os.environ.get(var)
+            if v and os.path.exists(v) and not v.startswith(tuple(SYSTEM_RO)):
+                a += ["--ro-bind", v, v]
+
     if perms.dbus:
         if os.path.exists("/run/dbus"):
             a += ["--ro-bind", "/run/dbus", "/run/dbus"]  # system bus: BlueZ lives here
@@ -290,6 +297,15 @@ class Blocked:
     kind: str          # network | read | write
     path: str = ""     # folder to allow (for read/write)
     message: str = ""
+
+
+def quiet_network_block(output: str, perms: Permissions) -> Optional[Blocked]:
+    """For scripts that catch their own errors and still 'succeed' (pagodo, many scrapers)."""
+    if perms.enabled and not perms.network and _NET_ERR.search(output):
+        return Blocked("network", message="The script finished, but it couldn't reach the internet "
+                                          "(internet access is off for this script), so its results "
+                                          "are probably empty.")
+    return None
 
 
 def explain_block(errors: str, perms: Permissions, project: Path) -> Optional[Blocked]:
