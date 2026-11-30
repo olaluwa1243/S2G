@@ -136,13 +136,20 @@ def test_only_project_is_visible(tmp_path):
         import os
         from pathlib import Path
         Path("made.txt").write_text("ok")
-        print("HOME", os.environ["HOME"], sorted(os.listdir(os.environ["HOME"])))
+        print("HOME", sorted(os.listdir(os.environ["HOME"])))
         print("SANDBOX", os.environ.get("S2G_SANDBOX"))
         print(open("{secret}/s.txt").read())
     """)
     res, out = finish(s, sb.Permissions())
     assert (s.parent / "made.txt").read_text() == "ok"       # project is writable
-    assert "SANDBOX 1" in out and "[]" in out                 # fresh, empty home
+    assert "SANDBOX 1" in out
+    # fresh home: nothing in it except the mount point for Python itself, when the
+    # interpreter's venv lives under the real home (e.g. ~/Downloads/s2g/.venv)
+    home = Path.home().resolve()
+    allowed = {d.relative_to(home).parts[0] for d in sb._python_dirs(sys.executable)
+               if d.is_relative_to(home)}
+    seen = eval(out.split("HOME ", 1)[1].splitlines()[0])
+    assert set(seen) <= allowed, (seen, allowed)
     assert not res.success
     assert res.blocked and res.blocked.kind == "read" and res.blocked.path == str(secret)
     # allowed -> works
