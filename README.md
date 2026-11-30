@@ -2,16 +2,30 @@
 
 Run any Python tool without the terminal.
 
-**Status:** Phase 2 done ✅ (analyzer + env builder + runner). Next: Phase 3 (basic GUI → v0).
+**Status:** v0 ✅ Phase 3 done (desktop app). Next: Phase 4 (GitHub intake).
 
 ## Quick start
 
 ```bash
 cd s2g
 python3 -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
+pip install -e ".[dev,gui]"      # gui = PySide6-Essentials, ~84 MB one-time download
 python -m pytest
+s2g gui                          # open the app
+s2g install-launcher             # add S2G to your app menu + right-click "Open with" on .py files
 ```
+
+## The app (Phase 3)
+
+1. **Home:** open a script, drag & drop a `.py` file, or pick from recent scripts
+2. **Script screen:** health report on the left (risk, problems, what gets installed),
+   auto-generated form on the right (text, numbers, dropdowns, checkboxes, file/folder pickers,
+   masked password boxes). Required fields are marked `*` and highlighted if empty.
+   High/critical-risk scripts need a "I trust this" tick before Run unlocks. Values are remembered per script.
+3. **Run screen:** clean setup progress, live output, an input bar that appears only when the
+   script asks something (masked for passwords/PINs), Stop button, and a result banner.
+   Crashes show a plain-English explanation first, with the raw error behind "Show technical details".
+   If a module is missing, one click installs it and runs again.
 
 ### Try it
 
@@ -85,8 +99,9 @@ s2gui/
   __main__.py      s2g CLI (analyze / run / envs)
   analyzer/        Phase 1: inputs, deps, bugs, security
   envbuilder/      Phase 2: cached venvs, installs, tool + vulnerability checks
-  runner/          Phase 2: command building, live process, crash translator
-tests/             36 tests, samples/ has test scripts
+  runner/          Phase 2: command building, live process, output filter, crash translator
+  gui/             Phase 3: window, form builder, run screen, background workers, saved state
+tests/             45 tests (incl. 9 that drive the real GUI headlessly), samples/ has test scripts
 ```
 
 ## Known limits (for now)
@@ -99,7 +114,7 @@ tests/             36 tests, samples/ has test scripts
 
 1. ~~Phase 1: Analyzer~~ ✅
 2. ~~Phase 2: Env builder + Runner~~ ✅
-3. Phase 3: Basic PySide6 GUI → **v0**
+3. ~~Phase 3: Basic PySide6 GUI → v0~~ ✅
 4. Phase 4: GitHub intake
 5. Phase 5: Sandbox (bubblewrap + permissions)
 6. Phase 6: Folder scan, AI crash translator, saved apps

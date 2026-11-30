@@ -1,0 +1,236 @@
+"""The run screen: setup log, live output, input bar, stop, result."""
+from __future__ import annotations
+
+import re
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QColor, QFont, QTextCharFormat, QTextCursor
+from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit,
+                               QPushButton, QVBoxLayout, QWidget)
+
+from ..runner import StderrFilter
+
+_SECRET = re.compile(r"(password|passwd|token|secret|api[ _-]?key|pin\b)", re.I)
+
+COLORS = {"out": None, "err": "#e0a030", "s2g": "#4aa3df", "setup": "#8a8a8a",
+          "good": "#3fb950", "bad": "#f85149"}
+
+
+class Console(QPlainTextEdit):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setReadOnly(True)
+        f = QFont("monospace")
+        f.setStyleHint(QFont.StyleHint.Monospace)
+        self.setFont(f)
+        self.setMaximumBlockCount(20000)  # keep memory in check on chatty scripts
+
+    def write(self, text: str, kind: str = "out") -> None:
+        cur = self.textCursor()
+        cur.movePosition(QTextCursor.MoveOperation.End)
+        fmt = QTextCharFormat()
+        if COLORS.get(kind):
+            fmt.setForeground(QColor(COLORS[kind]))
+        # carriage returns (progress bars) overwrite the current line
+        parts = text.split("\r")
+        for i, part in enumerate(parts):
+            if i > 0:
+                cur.movePosition(QTextCursor.MoveOperation.StartOfBlock, QTextCursor.MoveMode.KeepAnchor)
+                cur.removeSelectedText()
+            if part:
+                cur.insertText(part, fmt)
+        self.setTextCursor(cur)
+        self.ensureCursorVisible()
+
+
+class RunView(QWidget):
+    stop_clicked = Signal()
+    again_clicked = Signal()
+    back_clicked = Signal()
+    send_text = Signal(str, bool)      # text, masked
+    end_input = Signal()
+    install_clicked = Signal(str)      # missing package to add
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        lay = QVBoxLayout(self)
+
+        top = QHBoxLayout()
+        self.title = QLabel()
+        self.title.setStyleSheet("font-size: 16px; font-weight: bold;")
+        self.status = QLabel()
+        top.addWidget(self.title)
+        top.addStretch()
+        top.addWidget(self.status)
+        lay.addLayout(top)
+
+        self.command = QLabel()
+        self.command.setStyleSheet("color: gray; font-family: monospace;")
+        self.command.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.command.setWordWrap(True)
+        self.command.setMinimumWidth(1)
+        lay.addWidget(self.command)
+
+        self.console = Console()
+        lay.addWidget(self.console, 1)
+
+        # input bar (only active while the script waits for typing)
+        self.input_row = QWidget()
+        ir = QHBoxLayout(self.input_row)
+        ir.setContentsMargins(0, 0, 0, 0)
+        self.prompt = QLabel("Script is asking:")
+        self.prompt.setStyleSheet("font-weight: bold; color: #4aa3df;")
+        self.input = QLineEdit()
+        self.input.setPlaceholderText("Type your answer and press Enter")
+        self.input.returnPressed.connect(self._send)
+        self.send_btn = QPushButton("Send")
+        self.send_btn.clicked.connect(self._send)
+        self.eof_btn = QPushButton("No more input")
+        self.eof_btn.setToolTip("Tells the script you're done typing (like Ctrl+D)")
+        self.eof_btn.clicked.connect(self.end_input.emit)
+        ir.addWidget(self.prompt)
+        ir.addWidget(self.input, 1)
+        ir.addWidget(self.send_btn)
+        ir.addWidget(self.eof_btn)
+        lay.addWidget(self.input_row)
+
+        # result banner
+        self.banner = QLabel()
+        self.banner.setWordWrap(True)
+        self.banner.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.banner.hide()
+        lay.addWidget(self.banner)
+
+        self.details = QPlainTextEdit()
+        self.details.setReadOnly(True)
+        self.details.setFont(self.console.font())
+        self.details.setMaximumHeight(220)
+        self.details.hide()
+        lay.addWidget(self.details)
+
+        # buttons
+        row = QHBoxLayout()
+        self.back_btn = QPushButton("← Back to form")
+        self.back_btn.clicked.connect(self.back_clicked.emit)
+        self.details_btn = QPushButton("Show technical details")
+        self.details_btn.setCheckable(True)
+        self.details_btn.toggled.connect(self._toggle_details)
+        self.details_btn.hide()
+        self.install_btn = QPushButton()
+        self.install_btn.hide()
+        self.install_btn.clicked.connect(lambda: self.install_clicked.emit(self.install_btn.property("pkg")))
+        self.copy_btn = QPushButton("Copy output")
+        self.copy_btn.clicked.connect(lambda: QApplication.clipboard().setText(self.console.toPlainText()))
+        self.stop_btn = QPushButton("■ Stop")
+        self.stop_btn.setStyleSheet("QPushButton { background: #d9534f; color: white; padding: 6px 18px; }"
+                                    "QPushButton:disabled { background: #888; }")
+        self.stop_btn.clicked.connect(self.stop_clicked.emit)
+        self.again_btn = QPushButton("▶ Run again")
+        self.again_btn.clicked.connect(self.again_clicked.emit)
+        row.addWidget(self.back_btn)
+        row.addWidget(self.details_btn)
+        row.addWidget(self.install_btn)
+        row.addStretch()
+        row.addWidget(self.copy_btn)
+        row.addWidget(self.stop_btn)
+        row.addWidget(self.again_btn)
+        lay.addLayout(row)
+
+        self.errfilter = StderrFilter()
+
+    # ---------------------------------------------------------------- states
+    def reset(self, title: str) -> None:
+        self.title.setText(title)
+        self.command.clear()
+        self.console.clear()
+        self.banner.hide()
+        self.details.hide()
+        self.details.clear()
+        self.details_btn.hide()
+        self.details_btn.setChecked(False)
+        self.install_btn.hide()
+        self.errfilter = StderrFilter()
+        self.setup_hidden: list[str] = []
+        self.set_waiting(None)
+        self.set_phase("setup")
+
+    def set_phase(self, phase: str) -> None:
+        """setup | running | done"""
+        labels = {"setup": "⏳ Preparing…", "running": "🟢 Running", "done": ""}
+        self.status.setText(labels.get(phase, ""))
+        busy = phase in ("setup", "running")
+        self.stop_btn.setEnabled(phase == "running")
+        self.again_btn.setEnabled(not busy)
+        self.back_btn.setEnabled(not busy)
+
+    def set_waiting(self, prompt) -> None:
+        on = prompt is not None
+        self.input_row.setEnabled(on)
+        self.input_row.setVisible(on)
+        self.input.clear()
+        if on:
+            held = self.errfilter.take_pending()  # e.g. getpass() prompt on stderr
+            if held:
+                self.console.write(held, "err")
+            p = prompt.strip() or "Script is waiting for input"
+            self.prompt.setText(f"❓ {p[:80]}")
+            secret = bool(_SECRET.search(p))
+            self.input.setEchoMode(QLineEdit.EchoMode.Password if secret else QLineEdit.EchoMode.Normal)
+            self.input.setFocus()
+            self.status.setText("⌨️ Waiting for your answer")
+        else:
+            self.prompt.setText("Script is asking:")
+            self.input.setEchoMode(QLineEdit.EchoMode.Normal)
+
+    # ---------------------------------------------------------------- output
+    def setup_log(self, line: str) -> None:
+        # indented lines are raw installer output: keep them for the details view only
+        if line.startswith("   "):
+            self.setup_hidden.append(line.strip())
+            return
+        self.console.write(line + "\n", "setup")
+
+    def script_output(self, text: str, stream: str) -> None:
+        if stream == "err":
+            text = self.errfilter.feed(text)
+            if not text:
+                return
+        self.console.write(text, stream)
+
+    def show_result(self, kind: str, headline: str, body: str = "", details: str = "") -> None:
+        """kind: good | bad | stopped | warn"""
+        bg = {"good": "#1f6f3f", "bad": "#8b2c2c", "stopped": "#555", "warn": "#7a5a12"}[kind]
+        html = f"<b style='font-size:14px'>{headline}</b>"
+        if body:
+            html += f"<br>{body}"
+        self.banner.setText(html)
+        self.banner.setStyleSheet(f"background:{bg}; color:white; padding:10px; border-radius:6px;")
+        self.banner.show()
+        parts = []
+        if details.strip():
+            parts.append("── Error output ──\n" + details.strip())
+        if self.setup_hidden:
+            parts.append("── Setup log ──\n" + "\n".join(self.setup_hidden))
+        if parts:
+            self.details.setPlainText("\n\n".join(parts))
+            self.details_btn.show()
+        self.set_phase("done")
+        self.set_waiting(None)
+
+    def offer_install(self, pkg: str) -> None:
+        self.install_btn.setText(f"Install “{pkg}” and run again")
+        self.install_btn.setProperty("pkg", pkg)
+        self.install_btn.show()
+
+    def _toggle_details(self, on: bool) -> None:
+        self.details.setVisible(on)
+        self.details_btn.setText("Hide technical details" if on else "Show technical details")
+
+    def _send(self) -> None:
+        if not self.input_row.isEnabled():
+            return
+        masked = self.input.echoMode() == QLineEdit.EchoMode.Password
+        text = self.input.text()
+        self.set_waiting(None)
+        self.status.setText("🟢 Running")
+        self.send_text.emit(text, masked)

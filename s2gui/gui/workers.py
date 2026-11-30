@@ -1,0 +1,61 @@
+"""Background work for the GUI. Nothing slow ever runs on the UI thread."""
+from __future__ import annotations
+
+import threading
+from typing import Optional
+
+from PySide6.QtCore import QObject, QThread, Signal
+
+from ..analyzer.report import Report
+from ..envbuilder import BlockedError, build_env
+from ..runner import Plan, ScriptRun
+
+
+class EnvWorker(QThread):
+    log = Signal(str)
+    done = Signal(object)      # EnvResult
+    blocked = Signal(str)
+    error = Signal(str)
+
+    def __init__(self, report: Report, extra: Optional[list[str]] = None, parent=None):
+        super().__init__(parent)
+        self.report = report
+        self.extra = extra or []
+
+    def run(self) -> None:
+        try:
+            env = build_env(self.report, log=self.log.emit, extra_packages=self.extra)
+            self.done.emit(env)
+        except BlockedError as e:
+            self.blocked.emit(str(e))
+        except Exception as e:  # never let a worker crash the app
+            self.error.emit(f"{type(e).__name__}: {e}")
+
+
+class RunBridge(QObject):
+    """Wraps ScriptRun; its callbacks fire on background threads, signals move them to the UI."""
+    output = Signal(str, str)   # text, stream
+    waiting = Signal(str)       # prompt text
+    finished = Signal(object)   # RunResult
+
+    def __init__(self, python: str, plan: Plan, timeout: Optional[float] = None, parent=None):
+        super().__init__(parent)
+        self.run = ScriptRun(python, plan, on_output=self.output.emit,
+                             on_waiting=self.waiting.emit, timeout=timeout)
+
+    def start(self) -> None:
+        self.run.start()
+        threading.Thread(target=lambda: self.finished.emit(self.run.wait()), daemon=True).start()
+
+    def send(self, text: str, mask: bool = False) -> None:
+        self.run.send_input(text, mask=mask)
+
+    def end_input(self) -> None:
+        self.run.close_input()
+
+    def stop(self) -> None:
+        threading.Thread(target=self.run.stop, daemon=True).start()
+
+    @property
+    def running(self) -> bool:
+        return self.run.running

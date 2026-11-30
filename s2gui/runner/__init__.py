@@ -20,9 +20,10 @@ from typing import Callable, Optional
 
 from .command import MissingValueError, Plan, build_plan, patch_constants
 from .crash import Crash, parse_traceback
+from .output import StderrFilter
 
 __all__ = ["ScriptRun", "RunResult", "Plan", "build_plan", "patch_constants",
-           "MissingValueError", "Crash"]
+           "MissingValueError", "Crash", "StderrFilter"]
 
 # read() syscall numbers by CPU, to detect "waiting on stdin" via /proc
 _READ_SYSCALLS = {"x86_64": {0, 19}, "aarch64": {63, 65}, "arm64": {63, 65}, "i686": {3, 145}}
@@ -57,6 +58,7 @@ class RunResult:
     stopped_by_user: bool
     crash: Optional[Crash]
     output: str
+    errors: str = ""            # raw stderr, for "Show technical details"
 
     @property
     def success(self) -> bool:
@@ -126,7 +128,7 @@ class ScriptRun:
         if code != 0 and not self._stopped:
             crash = parse_traceback(err, os.path.basename(str(self.plan.script)).replace(".s2g_run_", ""))
         return RunResult(code, time.time() - self._t0, self._stopped, crash,
-                         "".join(self._buf_out))
+                         "".join(self._buf_out), err)
 
     def stop(self, grace: float = 3.0) -> None:
         """Stop button: polite Ctrl+C first, then force-kill the whole process group."""
@@ -153,11 +155,11 @@ class ScriptRun:
         return bool(self.proc and self.proc.poll() is None)
 
     # ------------------------------------------------------------ input
-    def send_input(self, text: str, echo: bool = True) -> None:
+    def send_input(self, text: str, echo: bool = True, mask: bool = False) -> None:
         if not self.running or not self.proc or not self.proc.stdin:
             return
         if echo:
-            self.on_output(text + "\n", "s2g")
+            self.on_output(("•" * 8 if mask else text) + "\n", "s2g")
         try:
             self.proc.stdin.write((text + "\n").encode())
             self.proc.stdin.flush()
@@ -185,11 +187,11 @@ class ScriptRun:
             text = chunk.decode("utf-8", errors="replace")
             with self._lock:
                 (self._buf_out if stream == "out" else self._buf_err).append(text)
-                if stream == "out":
-                    self._last_out_time = time.time()
-                    nl = text.rfind("\n")
-                    self._tail = text[nl + 1:] if nl >= 0 else self._tail + text
-                    self._prompt_handled = False
+                # prompts usually go to stdout, but getpass() writes its prompt to stderr
+                self._last_out_time = time.time()
+                nl = text.rfind("\n")
+                self._tail = text[nl + 1:] if nl >= 0 else self._tail + text
+                self._prompt_handled = False
             self.on_output(text, stream)
 
     def _watch_prompts(self) -> None:

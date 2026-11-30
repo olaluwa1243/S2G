@@ -1,0 +1,206 @@
+"""Drives the real GUI headlessly: open → fill → run → answer → crash → risk gate.
+
+Set S2G_SHOTS=/some/dir to save a screenshot of every step.
+"""
+import os
+import textwrap
+import time
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("PySide6")
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
+
+from s2gui.gui import store  # noqa: E402
+from s2gui.gui.window import MainWindow  # noqa: E402
+
+S = Path(__file__).parent / "samples"
+SHOTS = os.environ.get("S2G_SHOTS")
+
+
+@pytest.fixture(scope="module")
+def app():
+    return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture
+def win(app, tmp_path, monkeypatch):
+    monkeypatch.setenv("S2G_HOME", str(tmp_path / "home"))
+    # auto-answer any dialog with "Yes"/"OK"
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: QMessageBox.StandardButton.Ok)
+    w = MainWindow()
+    w.resize(1100, 760)
+    w.show()
+    yield w
+    if w.bridge and w.bridge.running:
+        w.bridge.run.stop(grace=0.5)
+    w.close()
+
+
+def pump(cond, timeout=60.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        QApplication.processEvents()
+        if cond():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def shot(w, name):
+    if SHOTS:
+        Path(SHOTS).mkdir(parents=True, exist_ok=True)
+        QApplication.processEvents()
+        w.grab().save(str(Path(SHOTS) / f"{name}.png"))
+
+
+def finished(w):
+    return w.runner.banner.isVisible()
+
+
+def write(tmp_path, name, code):
+    p = tmp_path / name
+    p.write_text(textwrap.dedent(code))
+    return str(p)
+
+
+# ----------------------------------------------------------------------------
+def test_home_and_recent(win, tmp_path):
+    shot(win, "01_home")
+    p = write(tmp_path, "hello.py", "print('hi')\n")
+    win.open_script(p)
+    win.go_home()
+    assert win.home.recent.count() == 1
+    shot(win, "02_home_recent")
+
+
+def test_full_run_with_form(win, tmp_path):
+    from PIL import Image
+    pics = tmp_path / "pics"
+    pics.mkdir()
+    Image.new("RGB", (1200, 900), "orange").save(pics / "a.png")
+    out = tmp_path / "out"
+
+    win.open_script(str(S / "clean_argparse.py"))
+    assert win.stack.currentWidget() is win.script
+    ed = win.script.form.editors
+    assert set(ed) == {"input_folder", "width", "format", "output_dir", "verbose"}
+    # Run with the required folder missing -> highlighted, no run
+    win.script.run_btn.click()
+    assert win.stack.currentWidget() is win.script
+    assert "border" in ed["input_folder"].edit.styleSheet()
+
+    ed["input_folder"].set_value(str(pics))
+    ed["width"].set_value(300)
+    ed["format"].set_value("webp")
+    ed["output_dir"].set_value(str(out))
+    ed["verbose"].set_value(True)
+    shot(win, "03_script_form")
+    win.script.run_btn.click()
+    assert win.stack.currentWidget() is win.runner
+    assert pump(lambda: finished(win), 240)
+    shot(win, "04_run_success")
+    assert "Finished" in win.runner.banner.text(), win.runner.console.toPlainText()
+    assert "done: a.png" in win.runner.console.toPlainText()
+    assert Image.open(out / "a.webp").size == (300, 225)
+    # values remembered for next time
+    assert store.saved_values(str(S / "clean_argparse.py"))["width"] == 300
+
+
+def test_interactive_prompts_and_password(win, tmp_path):
+    p = write(tmp_path, "ask.py", """
+        from getpass import getpass
+        name = input("Your name? ")
+        pin = getpass("Secret PIN: ")
+        print(f"hello {name}, pin has {len(pin)} digits")
+    """)
+    win.open_script(p)
+    win.script.form.editors["name"].set_value("Sosa")   # pre-filled
+    win.script.run_btn.click()
+    # the PIN wasn't pre-filled, so the input bar should open, masked
+    assert pump(lambda: win.runner.input_row.isEnabled(), 60)
+    from PySide6.QtWidgets import QLineEdit
+    assert win.runner.input.echoMode() == QLineEdit.EchoMode.Password
+    shot(win, "05_waiting_for_input")
+    win.runner.input.setText("1234")
+    win.runner.send_btn.click()
+    assert pump(lambda: finished(win), 30)
+    text = win.runner.console.toPlainText()
+    shot(win, "06_interactive_done")
+    assert "hello Sosa, pin has 4 digits" in text
+    assert "1234" not in text           # masked in the console
+    assert "GetPassWarning" not in text  # noise filtered
+
+
+def test_crash_is_friendly(win, tmp_path):
+    p = write(tmp_path, "crashy.py", """
+        import argparse
+        ap = argparse.ArgumentParser(); ap.add_argument("data_file"); a = ap.parse_args()
+        print("loading", a.data_file)
+        open(a.data_file).read()
+    """)
+    win.open_script(p)
+    win.script.form.editors["data_file"].set_value(str(tmp_path / "missing.csv"))
+    win.script.run_btn.click()
+    assert pump(lambda: finished(win), 60)
+    shot(win, "07_crash")
+    banner = win.runner.banner.text()
+    assert "crashed" in banner and "missing.csv" in banner
+    assert "Traceback" not in win.runner.console.toPlainText()  # hidden live
+    assert win.runner.details_btn.isVisible()
+    win.runner.details_btn.click()
+    assert "FileNotFoundError" in win.runner.details.toPlainText()
+    shot(win, "08_crash_details")
+
+
+def test_missing_module_offers_install(win, tmp_path):
+    p = write(tmp_path, "dyn.py", "import importlib\nimportlib.import_module('s2g_fake_mod_q')\n")
+    win.open_script(p)
+    win.script.run_btn.click()
+    assert pump(lambda: finished(win), 60)
+    assert win.runner.install_btn.isVisible()
+    assert win.runner.install_btn.property("pkg") == "s2g_fake_mod_q"
+
+
+def test_stop_button(win, tmp_path):
+    p = write(tmp_path, "loop.py", """
+        import time
+        i = 0
+        while True:
+            i += 1; print("tick", i, flush=True); time.sleep(0.1)
+    """)
+    win.open_script(p)
+    win.script.run_btn.click()
+    assert pump(lambda: "tick 3" in win.runner.console.toPlainText(), 60)
+    assert win.runner.stop_btn.isEnabled()
+    win.runner.stop_btn.click()
+    assert pump(lambda: finished(win), 15)
+    assert "Stopped" in win.runner.banner.text()
+
+
+def test_risky_script_gate(win):
+    win.open_script(str(S / "sketchy.py"))
+    shot(win, "09_risky_report")
+    assert win.script.trust.isVisible()
+    assert not win.script.run_btn.isEnabled()
+    win.script.trust.setChecked(True)
+    assert win.script.run_btn.isEnabled()
+
+
+def test_cant_run_blocked(win):
+    win.open_script(str(S / "python2_script.py"))
+    assert not win.script.run_btn.isEnabled()
+    shot(win, "10_blocked")
+
+
+def test_constants_form(win):
+    win.open_script(str(S / "messy_constants.py"))
+    ed = win.script.form.editors
+    assert ed["INPUT_FILE"].value() == "contacts.xlsx"   # current value shown
+    assert ed["SEND_EMAILS"].value() is False
+    shot(win, "11_constants")

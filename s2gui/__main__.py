@@ -13,7 +13,7 @@ import threading
 from .analyzer import analyze
 from .analyzer.__main__ import BADGE, show
 from .envbuilder import BlockedError, build_env, list_envs
-from .runner import MissingValueError, ScriptRun, build_plan
+from .runner import MissingValueError, ScriptRun, StderrFilter, build_plan
 
 
 def _parse_sets(pairs: list[str]) -> dict[str, str]:
@@ -80,7 +80,11 @@ def cmd_run(a: argparse.Namespace) -> int:
         print(f"ℹ️  {n}")
     print("─" * 60)
 
+    errfilter = StderrFilter()
+
     def on_output(text: str, stream: str) -> None:
+        if stream == "err" and not a.verbose:
+            text = errfilter.feed(text)
         sys.stdout.write(text)
         sys.stdout.flush()
 
@@ -120,6 +124,8 @@ def cmd_run(a: argparse.Namespace) -> int:
             print(f"   What happened{where}: {c.explanation}")
             if c.suggestion:
                 print(f"   Try this: {c.suggestion}")
+            if errfilter.hidden and not a.verbose:
+                print("   (Technical details hidden. Add --verbose to see the full error.)")
     return result.exit_code
 
 
@@ -137,12 +143,25 @@ def main() -> None:
     pr.add_argument("--timeout", type=float, help="stop the script after N seconds")
     pr.add_argument("--i-trust-this", action="store_true", help="skip the risky-script confirmation")
     pr.add_argument("--no-vuln-check", action="store_true", help="skip the OSV vulnerability lookup")
+    pr.add_argument("--verbose", action="store_true", help="show full error tracebacks")
+
+    pg = sub.add_parser("gui", help="open the S2G window")
+    pg.add_argument("script", nargs="?")
+    sub.add_parser("install-launcher", help="add S2G to your app menu and right-click 'Open with'")
 
     sub.add_parser("envs", help="list cached environments")
 
     a = p.parse_args()
     if a.cmd == "analyze":
         show(a.script)
+    elif a.cmd == "gui":
+        from .gui import main as gui_main
+        sys.exit(gui_main([a.script] if a.script else []))
+    elif a.cmd == "install-launcher":
+        from .gui import install_launcher
+        f = install_launcher()
+        print(f"✅ Added S2G to your app menu ({f}).")
+        print("   You can now right-click any .py file → Open With → S2G.")
     elif a.cmd == "envs":
         for e in list_envs():
             print(e)
