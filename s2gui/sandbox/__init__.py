@@ -322,7 +322,8 @@ def explain_block(errors: str, perms: Permissions, project: Path) -> Optional[Bl
         if p == proj or proj in p.parents:
             continue
         allowed = [Path(x).expanduser().resolve() for x in perms.read + perms.write]
-        writing = "Read-only file system" in m.group(0)
+        # creating a file that isn't there yet is a write, even if the error says "not found"
+        writing = "Read-only file system" in m.group(0) or (not p.exists() and p.parent.is_dir())
         if not writing and any(p == a or a in p.parents for a in allowed):
             continue
         # only blame the sandbox for places it actually hides
@@ -342,7 +343,7 @@ def explain_block(errors: str, perms: Permissions, project: Path) -> Optional[Bl
 
 def form_paths(report: Report, values: dict) -> tuple[list[str], list[str]]:
     """Files and folders picked in the form: inputs become readable, outputs writable."""
-    from ..analyzer.inputs import SAVE_WORDS
+    from ..analyzer.inputs import is_output
     read, write = [], []
     for f in report.inputs:
         if f.widget not in ("file", "folder"):
@@ -355,7 +356,8 @@ def form_paths(report: Report, values: dict) -> tuple[list[str], list[str]]:
             p = Path(item).expanduser()
             if not p.is_absolute():
                 continue  # relative to the project, which is already open
-            is_out = bool(SAVE_WORDS.search(f.name))
+            # a file that doesn't exist yet can only be something the script creates
+            is_out = is_output(f) or (f.widget == "file" and not p.exists())
             if is_out:
                 target = p if p.is_dir() else p.parent
                 if target.exists():

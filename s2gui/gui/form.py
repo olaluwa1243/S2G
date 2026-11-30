@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFormLayout, Q
 
 from ..analyzer.report import InputField
 
-from ..analyzer.inputs import SAVE_WORDS as _SAVE_WORDS
+from ..analyzer.inputs import is_output
 
 
 class FieldEditor(QWidget):
@@ -87,7 +87,7 @@ class FieldEditor(QWidget):
             if paths:
                 self.edit.setText(" ".join(shlex.quote(p) for p in paths))
             return
-        if _SAVE_WORDS.search(f.name):
+        if is_output(f):
             path, _ = QFileDialog.getSaveFileName(self, f"Save as: {f.label}", start)
         else:
             path, _ = QFileDialog.getOpenFileName(self, f"Choose: {f.label}", start)

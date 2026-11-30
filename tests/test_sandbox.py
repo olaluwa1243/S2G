@@ -79,6 +79,7 @@ def test_explain_block(tmp_path):
     proj.mkdir()
     other = tmp_path / "secret"
     other.mkdir()
+    (other / "a.txt").write_text("hidden from the sandbox, but there")
     perms = sb.Permissions()
     b = sb.explain_block("socket.gaierror: [Errno -3] Temporary failure in name resolution", perms, proj)
     assert b.kind == "network"
@@ -254,3 +255,28 @@ def test_script_that_swallows_network_errors(tmp_path):
     """)
     res, _ = finish(s, sb.Permissions())
     assert res.success and res.blocked and res.blocked.kind == "network"
+
+
+def test_output_named_only_by_help_gets_write_access(tmp_path):
+    from s2gui.analyzer import analyze
+    from s2gui import sandbox as sb
+    p = tmp_path / "d.py"
+    p.write_text("import argparse\nap = argparse.ArgumentParser()\n"
+                 "ap.add_argument('-j', '--json', help='save the output to a JSON file')\n"
+                 "ap.add_argument('--words', help='read names from this wordlist file')\nap.parse_args()\n")
+    r = analyze(str(p))
+    out_dir = tmp_path / "scans"
+    out_dir.mkdir()
+    wl = tmp_path / "w.txt"
+    wl.write_text("a")
+    rd, wr = sb.form_paths(r, {"json": str(out_dir / "out.json"), "words": str(wl)})
+    assert wr == [str(out_dir)] and rd == [str(wl)]
+
+
+def test_blocked_create_suggests_allow_write(tmp_path):
+    from s2gui import sandbox as sb
+    perms = sb.Permissions(enabled=True)
+    target = tmp_path / "out.json"
+    err = f"FileNotFoundError: [Errno 2] No such file or directory: '{target}'"
+    b = sb.explain_block(err, perms, tmp_path / "proj")
+    assert b and b.kind == "write" and b.path == str(tmp_path)

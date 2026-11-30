@@ -191,7 +191,7 @@ def missing_outputs(report, values: dict, cwd: Optional[Path],
                     changed: Optional[list] = None) -> list[tuple[str, str]]:
     """Output files filled in the form that this run never wrote: [(label, path)].
     An old file from a previous run that wasn't touched counts as not written."""
-    from ..analyzer.inputs import SAVE_WORDS
+    from ..analyzer.inputs import is_output
     from .command import expand_home
     values = expand_home(report, values)
     touched = {os.path.realpath(c.path) for c in (changed or [])}
@@ -200,7 +200,7 @@ def missing_outputs(report, values: dict, cwd: Optional[Path],
         v = values.get(f.name)
         if not v or not isinstance(v, str) or f.widget not in ("file", "folder", "text"):
             continue
-        if not SAVE_WORDS.search(f.name):
+        if not is_output(f):
             continue
         p = Path(v).expanduser()
         if not p.is_absolute() and cwd:

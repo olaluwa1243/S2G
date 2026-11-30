@@ -61,6 +61,18 @@ def guess_widget(name: str, value_type: str = "str", choices=None, help_text: st
 
 # field names that mean "where to save" (save dialog in the form, writable in the sandbox)
 SAVE_WORDS = re.compile(r"(output|out_|_out|dest|save|export|target_dir|outdir|report_file)", re.I)
+_SAVE_HELP = re.compile(r"\b(save[sd]?|saving|write[s]?|writes|output|export[s]?|dump[s]?|store[s]?|log (to|into))\b",
+                        re.I)
+_READ_HELP = re.compile(r"\b(read[s]?|load[s]?|input|from (a|the) file|wordlist|dictionary|list of)\b", re.I)
+
+
+def is_output(f) -> bool:
+    """A file/folder field the script writes to: by its name, or its help text ('save the
+    results to a JSON file'), as long as the help doesn't say it's read."""
+    if SAVE_WORDS.search(f.name):
+        return True
+    h = f.help or ""
+    return bool(_SAVE_HELP.search(h)) and not _READ_HELP.search(h)
 
 ACRONYMS = {
     "ip": "IP", "ips": "IPs", "ipv4": "IPv4", "ipv6": "IPv6", "url": "URL", "urls": "URLs",
