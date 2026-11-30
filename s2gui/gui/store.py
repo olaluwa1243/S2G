@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 from ..envbuilder import data_dir
 
@@ -58,4 +58,15 @@ def add_extra_package(path: str, pkg: str) -> None:
     lst = st.setdefault("extras", {}).setdefault(path, [])
     if pkg not in lst:
         lst.append(pkg)
+    _save(st)
+
+
+def permissions(path: str) -> Optional[dict]:
+    """Saved sandbox settings for a script, or None if never set."""
+    return _load().get("perms", {}).get(path)
+
+
+def save_permissions(path: str, perms: dict) -> None:
+    st = _load()
+    st.setdefault("perms", {})[path] = perms
     _save(st)

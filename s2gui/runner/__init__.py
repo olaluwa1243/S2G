@@ -11,11 +11,14 @@
 from __future__ import annotations
 
 import os
+import shutil
 import signal
 import subprocess
+import tempfile
 import threading
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Callable, Optional
 
 from .command import MissingValueError, Plan, build_plan, patch_constants
@@ -47,6 +50,29 @@ def blocked_on_stdin(pid: int) -> Optional[bool]:
         return None
 
 
+def _family(pid: int) -> list[int]:
+    """pid and all its descendants (a sandboxed script runs a couple of levels below bwrap)."""
+    out, todo = [], [pid]
+    while todo and len(out) < 64:
+        p = todo.pop()
+        out.append(p)
+        try:
+            for task in os.listdir(f"/proc/{p}/task"):
+                with open(f"/proc/{p}/task/{task}/children") as f:
+                    todo += [int(c) for c in f.read().split()]
+        except (OSError, ValueError):
+            pass
+    return out
+
+
+def family_blocked_on_stdin(pid: int) -> Optional[bool]:
+    """Like blocked_on_stdin, but checks the whole process tree."""
+    results = [blocked_on_stdin(p) for p in _family(pid)]
+    if any(r is True for r in results):
+        return True
+    return None if all(r is None for r in results) else False
+
+
 # how long output must be quiet (with no trailing newline) before we decide it's a prompt
 PROMPT_IDLE_SECONDS = 0.35
 
@@ -59,6 +85,7 @@ class RunResult:
     crash: Optional[Crash]
     output: str
     errors: str = ""            # raw stderr, for "Show technical details"
+    blocked: object = None      # sandbox.Blocked: what the sandbox stopped, if that caused the crash
 
     @property
     def success(self) -> bool:
@@ -69,7 +96,8 @@ class ScriptRun:
     def __init__(self, python: str, plan: Plan,
                  on_output: Callable[[str, str], None] = lambda text, stream: None,
                  on_waiting: Callable[[str], None] = lambda prompt: None,
-                 env: Optional[dict] = None, timeout: Optional[float] = None):
+                 env: Optional[dict] = None, timeout: Optional[float] = None,
+                 sandbox=None, project: Optional[Path] = None):
         """
         on_output(text, stream): stream is "out", "err" or "s2g" (our own notes, like echoed answers)
         on_waiting(prompt): the script is waiting for typed input and we have no pre-filled answer left
@@ -92,6 +120,9 @@ class ScriptRun:
         self._t0 = 0.0
         self._threads: list[threading.Thread] = []
         self.waiting_for_input = False
+        self.sandbox = sandbox if sandbox is not None and sandbox.enabled else None  # sandbox.Permissions
+        self.project = Path(project) if project else Path(plan.cwd)
+        self._scratch: Optional[str] = None
 
     # ------------------------------------------------------------ lifecycle
     def start(self) -> None:
@@ -105,10 +136,17 @@ class ScriptRun:
             for k in ("FORCE_COLOR", "CLICOLOR_FORCE", "PY_COLORS"):
                 env.pop(k, None)
         env.pop("VIRTUAL_ENV", None)  # don't leak S2G's own venv into the script
+        cmd = [self.python, "-u", *(["-m", self.plan.module] if self.plan.module else [str(self.plan.script)]),
+               *self.plan.args]
+        if self.sandbox is not None:
+            from ..sandbox import bwrap_args, sandbox_env
+            self._scratch = tempfile.mkdtemp(prefix="s2g-home-")
+            cmd = bwrap_args(self.sandbox, self.project, self.python, Path(self._scratch),
+                             chdir=Path(self.plan.cwd)) + cmd
+            env = sandbox_env(env)
         self._t0 = time.time()
         self.proc = subprocess.Popen(
-            [self.python, "-u", *(["-m", self.plan.module] if self.plan.module else [str(self.plan.script)]),
-             *self.plan.args],
+            cmd,
             cwd=str(self.plan.cwd), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, env=env, start_new_session=True,  # own process group -> clean stop
         )
@@ -133,10 +171,15 @@ class ScriptRun:
         self._cleanup()
         err = "".join(self._buf_err)
         crash = None
+        blocked = None
         if code != 0 and not self._stopped:
+            if self.sandbox is not None:
+                from ..sandbox import explain_block
+                blocked = explain_block(strip_ansi(err) + "\n" + strip_ansi("".join(self._buf_out)),
+                                        self.sandbox, self.project)
             crash = parse_traceback(strip_ansi(err), os.path.basename(str(self.plan.script)).replace(".s2g_run_", "").replace("_s2g_run_", ""))
         return RunResult(code, time.time() - self._t0, self._stopped, crash,
-                         "".join(self._buf_out), err)
+                         "".join(self._buf_out), err, blocked)
 
     def stop(self, grace: float = 3.0) -> None:
         """Stop button: polite Ctrl+C first, then force-kill the whole process group."""
@@ -210,7 +253,7 @@ class ScriptRun:
         """
         while self.running:
             time.sleep(0.05)
-            blocked = blocked_on_stdin(self.proc.pid) if self.proc else None
+            blocked = family_blocked_on_stdin(self.proc.pid) if self.proc else None
             with self._lock:
                 tail, idle = self._tail, time.time() - self._last_out_time
                 if self._prompt_handled:
@@ -229,6 +272,9 @@ class ScriptRun:
                 self.on_waiting(tail)
 
     def _cleanup(self) -> None:
+        if self._scratch:
+            shutil.rmtree(self._scratch, ignore_errors=True)
+            self._scratch = None
         if self.plan.script.name.startswith((".s2g_run_", "_s2g_run_")):
             try:
                 self.plan.script.unlink()

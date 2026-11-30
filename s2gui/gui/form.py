@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFormLayout, Q
 
 from ..analyzer.report import InputField
 
-_SAVE_WORDS = re.compile(r"(output|out_|_out|dest|save|export|target)", re.I)
+from ..analyzer.inputs import SAVE_WORDS as _SAVE_WORDS
 
 
 class FieldEditor(QWidget):

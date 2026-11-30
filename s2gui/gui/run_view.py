@@ -64,6 +64,7 @@ class RunView(QWidget):
     send_text = Signal(str, bool)      # text, masked
     end_input = Signal()
     install_clicked = Signal(str)      # missing package to add
+    allow_clicked = Signal(str, str)   # sandbox: kind (network|read|write), path
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -133,6 +134,10 @@ class RunView(QWidget):
         self.install_btn = QPushButton()
         self.install_btn.hide()
         self.install_btn.clicked.connect(lambda: self.install_clicked.emit(self.install_btn.property("pkg")))
+        self.allow_btn = QPushButton()
+        self.allow_btn.hide()
+        self.allow_btn.clicked.connect(lambda: self.allow_clicked.emit(
+            self.allow_btn.property("kind"), self.allow_btn.property("path") or ""))
         self.copy_btn = QPushButton("Copy output")
         self.copy_btn.setToolTip("Copies what the script printed (not the setup steps)")
         self.copy_btn.clicked.connect(lambda: QApplication.clipboard().setText(self.script_text()))
@@ -148,6 +153,7 @@ class RunView(QWidget):
         row.addWidget(self.back_btn)
         row.addWidget(self.details_btn)
         row.addWidget(self.install_btn)
+        row.addWidget(self.allow_btn)
         row.addStretch()
         row.addWidget(self.copy_btn)
         row.addWidget(self.save_btn)
@@ -174,6 +180,7 @@ class RunView(QWidget):
         self.details_btn.hide()
         self.details_btn.setChecked(False)
         self.install_btn.hide()
+        self.allow_btn.hide()
         self.errfilter = StderrFilter()
         self.setup_hidden: list[str] = []
         self.set_waiting(None)
@@ -288,6 +295,12 @@ class RunView(QWidget):
         self.install_btn.setText(f"Install “{pkg}” and run again")
         self.install_btn.setProperty("pkg", pkg)
         self.install_btn.show()
+
+    def offer_allow(self, kind: str, path: str, label: str) -> None:
+        self.allow_btn.setText(label)
+        self.allow_btn.setProperty("kind", kind)
+        self.allow_btn.setProperty("path", path)
+        self.allow_btn.show()
 
     def _toggle_details(self, on: bool) -> None:
         self.details.setVisible(on)

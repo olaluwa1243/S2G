@@ -40,6 +40,9 @@ def guess_widget(name: str, value_type: str = "str", choices=None, help_text: st
     return "text"
 
 
+# field names that mean "where to save" (save dialog in the form, writable in the sandbox)
+SAVE_WORDS = re.compile(r"(output|out_|_out|dest|save|export|target_dir|outdir|report_file)", re.I)
+
 ACRONYMS = {
     "ip": "IP", "ips": "IPs", "ipv4": "IPv4", "ipv6": "IPv6", "url": "URL", "urls": "URLs",
     "uri": "URI", "api": "API", "json": "JSON", "csv": "CSV", "xml": "XML", "yaml": "YAML",

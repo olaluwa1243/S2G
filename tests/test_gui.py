@@ -347,3 +347,50 @@ def test_console_renders_colors_and_hides_codes(win, tmp_path):
     assert "[+] found" in text and "Try: https://x.org" in text and "]8;;" not in text
     assert "\x1b" not in win.runner.script_text()
     shot(win, "40_colors")
+
+
+# ---------------------------------------------------------------- Phase 5: sandbox
+from s2gui import sandbox as sb  # noqa: E402
+
+needs_bwrap = pytest.mark.skipif(not sb.available(), reason="bubblewrap not usable here")
+
+
+def test_local_script_sandbox_is_opt_in(win, tmp_path):
+    win.open_script(write(tmp_path, "local.py", "import requests\nprint(1)\n"))
+    panel = win.script.sandbox
+    assert not panel.enable.isChecked()
+    assert panel.permissions().network  # suggested from `import requests`, used once turned on
+    shot(win, "20_sandbox_local")
+
+
+@needs_bwrap
+def test_downloaded_script_sandboxed_by_default(win, gh):
+    win.fetch_link("me/tool")
+    assert pump(lambda: win.stack.currentWidget() is win.script, 30)
+    assert win.script.sandbox.enable.isChecked()
+    shot(win, "21_sandbox_downloaded")
+
+
+@needs_bwrap
+def test_blocked_then_allow_and_rerun(win, tmp_path):
+    secret = tmp_path / "elsewhere"
+    secret.mkdir()
+    (secret / "note.txt").write_text("found me")
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    p = write(proj, "peek.py", f"print(open('{secret}/note.txt').read())\n")
+    win.open_script(p)
+    win.script.sandbox.enable.setChecked(True)
+    win.script.run_btn.click()
+    assert pump(lambda: finished(win), 240)
+    assert "sandbox" in win.runner.banner.text().lower(), win.runner.console.toPlainText()
+    assert win.runner.allow_btn.isVisible()
+    assert "Sandboxed" in win.runner.console.toPlainText()
+    shot(win, "22_sandbox_blocked")
+    win.runner.allow_btn.click()
+    assert pump(lambda: finished(win) and "Finished" in win.runner.banner.text(), 240), \
+        win.runner.console.toPlainText()
+    assert "found me" in win.runner.console.toPlainText()
+    # the allowance is remembered
+    assert str(secret) in store.permissions(p)["read"]
+    shot(win, "23_sandbox_allowed")

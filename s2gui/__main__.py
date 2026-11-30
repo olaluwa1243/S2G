@@ -11,6 +11,7 @@ Anywhere a script goes, a GitHub link works too (repo, file, gist, or owner/repo
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
 import sys
 import threading
 
@@ -128,8 +129,25 @@ def cmd_run(a: argparse.Namespace) -> int:
             print(f"   {pkg}: {why}")
         return 4
 
-    # 4. run
+    # 4. sandbox
+    from . import sandbox as sb
+    from .intake import origin_of
+    perms = sb.default_permissions(report, downloaded=bool(origin_of(Path(a.script))))
+    if a.sandbox is not None:
+        perms.enabled = a.sandbox and sb.available()
+        if a.sandbox and not sb.available():
+            print(f"⚠️  Can't sandbox: {sb.availability()[1]}")
+    perms.network = perms.network or a.allow_net
+    perms.read += [str(Path(x).expanduser().resolve()) for x in (a.allow_read or [])]
+    perms.write += [str(Path(x).expanduser().resolve()) for x in (a.allow_write or [])]
+    rd, wr = sb.form_paths(report, values)
+    perms.read += [x for x in rd if x not in perms.read]
+    perms.write += [x for x in wr if x not in perms.write]
+    project = sb.project_folder(Path(a.script), plan.cwd)
+
+    # 5. run
     print(f"\n▶️  {plan.preview}")
+    print(perms.summary(project))
     for n in plan.notes:
         print(f"ℹ️  {n}")
     print("─" * 60)
@@ -156,7 +174,8 @@ def cmd_run(a: argparse.Namespace) -> int:
                 run_ref["r"].send_input(line.rstrip("\n"), echo=False)
         threading.Thread(target=ask, daemon=True).start()
 
-    run = ScriptRun(env.python, plan, on_output=on_output, on_waiting=on_waiting, timeout=a.timeout)
+    run = ScriptRun(env.python, plan, on_output=on_output, on_waiting=on_waiting, timeout=a.timeout,
+                    sandbox=perms, project=project)
     run_ref["r"] = run
     run.start()
     try:
@@ -170,6 +189,12 @@ def cmd_run(a: argparse.Namespace) -> int:
         print(f"⏹️  Stopped after {result.seconds:.1f}s")
     elif result.success:
         print(f"✅ Finished in {result.seconds:.1f}s")
+    elif result.blocked is not None:
+        b = result.blocked
+        flag = {"network": "--allow-net", "read": f"--allow-read {b.path}",
+                "write": f"--allow-write {b.path}"}[b.kind]
+        print(f"🛡️  Blocked by the sandbox: {b.message}")
+        print(f"   If you trust it, run again with {flag}")
     else:
         print(f"💥 Crashed (exit code {result.exit_code}) after {result.seconds:.1f}s")
         if result.crash:
@@ -203,6 +228,14 @@ def main() -> None:
     pr.add_argument("--i-trust-this", action="store_true", help="skip the risky-script confirmation")
     pr.add_argument("--no-vuln-check", action="store_true", help="skip the OSV vulnerability lookup")
     pr.add_argument("--verbose", action="store_true", help="show full error tracebacks")
+    sbx = pr.add_mutually_exclusive_group()
+    sbx.add_argument("--sandbox", dest="sandbox", action="store_true", default=None,
+                     help="run inside the sandbox (default for downloaded code)")
+    sbx.add_argument("--no-sandbox", dest="sandbox", action="store_false",
+                     help="run with your normal permissions")
+    pr.add_argument("--allow-net", action="store_true", help="let the sandboxed script use the internet")
+    pr.add_argument("--allow-read", action="append", metavar="PATH", help="extra folder/file it may read")
+    pr.add_argument("--allow-write", action="append", metavar="PATH", help="extra folder/file it may change")
 
     pg = sub.add_parser("gui", help="open the S2G window")
     pg.add_argument("script", nargs="?", help="a .py file or a GitHub link")

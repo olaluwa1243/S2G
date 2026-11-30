@@ -61,10 +61,12 @@ class RunBridge(QObject):
     waiting = Signal(str)       # prompt text
     finished = Signal(object)   # RunResult
 
-    def __init__(self, python: str, plan: Plan, timeout: Optional[float] = None, parent=None):
+    def __init__(self, python: str, plan: Plan, timeout: Optional[float] = None, parent=None,
+                 sandbox=None, project=None):
         super().__init__(parent)
         self.run = ScriptRun(python, plan, on_output=self.output.emit,
-                             on_waiting=self.waiting.emit, timeout=timeout)
+                             on_waiting=self.waiting.emit, timeout=timeout,
+                             sandbox=sandbox, project=project)
 
     def start(self) -> None:
         self.run.start()

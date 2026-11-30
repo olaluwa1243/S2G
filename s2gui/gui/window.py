@@ -21,6 +21,8 @@ from ..runner import MissingValueError, build_plan
 from . import store
 from .form import FormView
 from .run_view import RunView
+from .sandbox_panel import SandboxPanel
+from .. import sandbox as sb
 from .workers import EnvWorker, FetchWorker, RunBridge
 
 RISK = {"low": ("🟢 Low risk", "#1f6f3f"), "medium": ("🟡 Medium risk", "#7a5a12"),
@@ -84,7 +86,8 @@ class HomePage(QWidget):
         self.recent = QListWidget()
         self.recent.itemActivated.connect(lambda it: self.open_cb(it.data(Qt.ItemDataRole.UserRole)))
         lay.addWidget(self.recent, 1)
-        foot = QLabel(f"v{__version__}  ·  scripts run with your normal permissions until the sandbox lands")
+        ok, why = sb.availability()
+        foot = QLabel(f"v{__version__}  ·  " + ("🛡️ sandbox ready (bubblewrap)" if ok else f"⚠️ no sandbox: {why}"))
         foot.setStyleSheet("color: #888; font-size: 11px;")
         lay.addWidget(foot)
 
@@ -235,6 +238,8 @@ class ScriptPage(QWidget):
         self.scroll.setWidgetResizable(True)
         rl.addWidget(self.scroll, 1)
 
+        self.sandbox = SandboxPanel()
+        rl.addWidget(self.sandbox)
         self.trust = QCheckBox()
         self.trust.toggled.connect(self._update_run_enabled)
         rl.addWidget(self.trust)
@@ -263,6 +268,10 @@ class ScriptPage(QWidget):
         self.scroll.setWidget(self.form)
 
         origin = origin_of(p)
+        saved_perms = store.permissions(r.script)
+        perms = sb.Permissions.from_dict(saved_perms) if saved_perms else \
+            sb.default_permissions(r, downloaded=bool(origin))
+        self.sandbox.load(perms, sb.suggest(r), sb.project_folder(p), downloaded=bool(origin))
         if origin:
             url = html.escape(origin.get("url", ""))
             self.origin.setText(f"⬇️ Downloaded from <a style='color:#9cd0ff' href='{url}'>{url}</a>"
@@ -314,6 +323,7 @@ class MainWindow(QMainWindow):
         self.runner.send_text.connect(lambda t, m: self.bridge and self.bridge.send(t, mask=m))
         self.runner.end_input.connect(lambda: self.bridge and self.bridge.end_input())
         self.runner.install_clicked.connect(self.install_and_rerun)
+        self.runner.allow_clicked.connect(self.allow_and_rerun)
 
         self.env_worker: Optional[EnvWorker] = None
         self.bridge: Optional[RunBridge] = None
@@ -417,6 +427,14 @@ class MainWindow(QMainWindow):
             if ans != QMessageBox.StandardButton.Yes:
                 return
         store.save_values(r.script, values, form.secret_fields())
+        perms = self.script.sandbox.permissions()
+        store.save_permissions(r.script, perms.to_dict())
+        # files picked in the form are allowed for this run (not saved)
+        rd, wr = sb.form_paths(r, values)
+        self.run_perms = sb.Permissions.from_dict(perms.to_dict())
+        self.run_perms.read += [x for x in rd if x not in self.run_perms.read]
+        self.run_perms.write += [x for x in wr if x not in self.run_perms.write]
+        self.run_project = sb.project_folder(Path(r.script), self.plan.cwd)
 
         self.runner.reset(Path(r.script).name)
         self.runner.command.setText(self.plan.preview)
@@ -449,9 +467,11 @@ class MainWindow(QMainWindow):
         self._pending_notes = notes
         for n in self.plan.notes:
             self.runner.setup_log("ℹ️  " + n)
+        self.runner.setup_log(self.run_perms.summary(self.run_project))
         self.runner.console.write("─" * 60 + "\n", "setup")
 
-        self.bridge = RunBridge(env.python, self.plan, parent=self)
+        self.bridge = RunBridge(env.python, self.plan, parent=self,
+                                sandbox=self.run_perms, project=self.run_project)
         self.bridge.output.connect(self.runner.script_output)
         self.bridge.waiting.connect(self.runner.set_waiting)
         self.bridge.finished.connect(self._finished)
@@ -466,6 +486,16 @@ class MainWindow(QMainWindow):
             self.runner.show_result("stopped", f"⏹ Stopped after {res.seconds:.1f}s", notes, details)
         elif res.success:
             self.runner.show_result("good", f"✅ Finished in {res.seconds:.1f}s", notes, details)
+        elif res.blocked is not None:
+            b = res.blocked
+            label = {"network": "🌐 Allow internet and run again",
+                     "read": f"📖 Allow reading {sb._tilde(b.path)} and run again",
+                     "write": f"✏️ Allow changing {sb._tilde(b.path)} and run again"}[b.kind]
+            self.runner.offer_allow(b.kind, b.path, label)
+            body = html.escape(b.message) + "<br>The sandbox did its job. If you trust this script, allow it below."
+            if notes:
+                body += "<br><br>" + notes
+            self.runner.show_result("warn", "🛡️ Blocked by the sandbox", body, details)
         else:
             body = ""
             if res.crash:
@@ -489,6 +519,10 @@ class MainWindow(QMainWindow):
         if self.bridge and self.bridge.running:
             self.runner.status.setText("Stopping…")
             self.bridge.stop()
+
+    def allow_and_rerun(self, kind: str, path: str) -> None:
+        self.script.sandbox.allow(kind, path)
+        self.start_run()
 
     def install_and_rerun(self, pkg: str) -> None:
         if self.script.report and pkg:

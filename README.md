@@ -2,7 +2,7 @@
 
 Run any Python tool without the terminal.
 
-**Status:** v0.4 ✅ Phase 4 done (GitHub intake). Next: Phase 5 (sandbox).
+**Status:** v0.5 ✅ Phase 5 done (sandbox). Next: Phase 6 (folder scan, AI crash translator, saved apps).
 
 ## Quick start
 
@@ -119,6 +119,27 @@ Paste any of these on the Home screen (or pass them to `s2g gui|run|analyze|fetc
 
 Also new in 0.4: argparse mutually exclusive switches (`--passive` / `--active`) show as one choice, and mixed groups refuse two values with a clear message instead of an argparse error.
 
+## Sandbox (Phase 5)
+
+Scripts can run inside a [bubblewrap](https://github.com/containers/bubblewrap) sandbox (`sudo apt install bubblewrap`). Inside it a script sees:
+
+- the system (`/usr`, `/etc`...) read-only, and its Python environment read-only
+- its own project folder, read + write (for a downloaded repo, the whole repo)
+- a fresh empty home folder and `/tmp`, thrown away after the run
+- nothing else from your home folder: no documents, `~/.ssh`, browser data or other projects
+- no internet, Bluetooth/D-Bus or screen unless you allow them
+- no tokens, passwords or API keys from your environment variables
+
+**Defaults:** code downloaded from GitHub is sandboxed; your own scripts are opt-in (tick "Keep this script in a sandbox"). S2G suggests internet / Bluetooth / windows from the analysis (`import requests` → internet), and files picked in the form are allowed automatically for that run.
+
+**When it blocks something** the run ends with "🛡️ Blocked by the sandbox", what was blocked, and a button like "Allow reading ~/Data and run again". Allowances are remembered per script.
+
+**No bubblewrap?** Everything still works, with a visible "⚠️ Not sandboxed" line.
+
+CLI: `s2g run tool.py --sandbox --allow-net --allow-read ~/Data --allow-write ~/out` (or `--no-sandbox`).
+
+Limits: raw sockets / ARP scans and anything needing root won't work sandboxed; turn the sandbox off for those if you trust the script.
+
 ## Layout
 
 ```
@@ -129,13 +150,14 @@ s2gui/
   runner/          Phase 2: command building, live process, output filter, crash translator
   gui/             Phase 3: window, form builder, run screen, background workers, saved state
   intake/          Phase 4: link parsing, safe download + unpack, picking the script
-tests/             88 tests (GUI ones drive the real window headlessly; intake ones use a fake
+  sandbox/         Phase 5: bubblewrap command, permissions, suggestions, 'what got blocked'
+tests/             105 tests (GUI ones drive the real window headlessly; intake ones use a fake
                    GitHub on localhost, so the suite never touches the internet)
 ```
 
 ## Known limits (for now)
 
-- No sandbox yet: scripts run with your normal user permissions. That's Phase 5. The risk gate is the protection until then.
+- The sandbox is Linux-only (bubblewrap). Without it scripts run with your normal permissions and the risk gate is the protection.
 - Package scripts (inside a folder with `__init__.py` that use relative imports or import their own package, like Sherlock) run as `python -m pkg.module` from the project root. Everything else runs as a plain file from its own folder.
 - Repos that need `pip install .` itself (compiled extensions, entry points only) aren't handled yet.
 - Crash translator covers the common errors. AI explanations come in Phase 6.
@@ -146,5 +168,5 @@ tests/             88 tests (GUI ones drive the real window headlessly; intake o
 2. ~~Phase 2: Env builder + Runner~~ ✅
 3. ~~Phase 3: Basic PySide6 GUI → v0~~ ✅
 4. ~~Phase 4: GitHub intake~~ ✅
-5. Phase 5: Sandbox (bubblewrap + permissions)
+5. ~~Phase 5: Sandbox (bubblewrap + permissions)~~ ✅
 6. Phase 6: Folder scan, AI crash translator, saved apps
