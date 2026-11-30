@@ -1,4 +1,4 @@
-"""Turns Python tracebacks into plain English. (The AI-powered version comes in Phase 6.)"""
+"""Turns Python tracebacks into plain English. s2gui.ai can go further with the AI you pick."""
 from __future__ import annotations
 
 import re

@@ -642,3 +642,67 @@ def test_scan_folder_dialog_pins_checked(win, tmp_path):
     dlg.open_btn.click()
     assert pump(lambda: win.script.report is not None, 10)
     shot(win, "51_after_scan_open")
+
+
+def test_explain_crash_with_ai(win, tmp_path, monkeypatch):
+    import threading
+    from http.server import ThreadingHTTPServer
+    from s2gui import ai
+    from tests.test_ai import FakeAI
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
+    FakeAI.seen, FakeAI.status = [], 200
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), FakeAI)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        p = write(tmp_path, "calc.py", """
+            import argparse
+            ap = argparse.ArgumentParser(); ap.add_argument("--count", type=int, default=0)
+            ap.add_argument("--password"); a = ap.parse_args()
+            print(10 / a.count)
+        """)
+        win.open_script(p)
+        win.script.form.editors["password"].set_value("hunter22")
+        win.script.run_btn.click()
+        assert pump(lambda: finished(win), 60)
+        assert win.runner.ai_btn.isVisible()
+        # not set up yet: the button opens settings; fill them in like a person would
+        from s2gui.gui import ai_settings
+
+        def fake_exec(dlg):
+            dlg.provider.setCurrentIndex(list(ai.PROVIDERS).index("anthropic"))
+            dlg.key.setText("sk-ant-test-1234567890")
+            dlg.url.setText(f"http://127.0.0.1:{srv.server_port}")
+            shot(dlg, "60_ai_settings")
+            dlg.save()
+            return 1
+        monkeypatch.setattr(ai_settings.AISettings, "exec", fake_exec)
+        win.runner.ai_btn.click()
+        assert pump(lambda: "divided by zero" in win.runner.ai_box.toPlainText(), 30), \
+            win.runner.ai_box.toPlainText()
+        assert win.runner.ai_btn.text() == "🤖 Ask again"
+        sent = FakeAI.seen[-1][2]["messages"][0]["content"]
+        assert "hunter22" not in sent and "ZeroDivisionError" in sent
+        assert "AI: Anthropic" in win.home.ai_btn.text()
+        shot(win, "61_ai_explained")
+        win.start_run()  # a new run clears the old explanation
+        assert pump(lambda: finished(win), 60)
+        assert "divided by zero" not in win.runner.ai_box.toPlainText()
+    finally:
+        srv.shutdown()
+
+
+def test_ai_settings_dialog_tests_and_saves(app, tmp_path, monkeypatch):
+    from s2gui import ai
+    from s2gui.gui.ai_settings import AISettings
+    monkeypatch.setenv("S2G_HOME", str(tmp_path / "home"))
+    d = AISettings()
+    d.provider.setCurrentIndex(list(ai.PROVIDERS).index("anthropic"))
+    d.save()
+    assert "needs an API key" in d.status.text() and not ai.load().provider
+    d.provider.setCurrentIndex(list(ai.PROVIDERS).index("ollama"))
+    assert not d.key.isEnabled() and "llama3.2" in d.model.placeholderText()
+    d.url.setText("http://127.0.0.1:1")
+    d.test()
+    assert pump(lambda: "Couldn't reach" in d.status.text(), 20), d.status.text()
+    d.save()
+    assert ai.load().provider == "ollama"

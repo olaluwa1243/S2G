@@ -219,13 +219,17 @@ def build_plan(report: Report, values: dict[str, Any], workdir: Optional[Path] =
             notes.append("Settings at the top of the script were changed for this run only. "
                          "Your original file wasn't touched.")
 
+    # the preview is shown on screen and in logs: never show what was typed into a password field
+    secret_vals = {str(values.get(f.name)) for f in report.inputs
+                   if f.widget == "password" and values.get(f.name) not in (None, "")}
+    shown = ["••••" if a in secret_vals else a for a in args]
     if pkg:
         cwd = pkg[0]
-        preview = " ".join(shlex.quote(x) for x in ["python", "-m", pkg[1], *args])
+        preview = " ".join(shlex.quote(x) for x in ["python", "-m", pkg[1], *shown])
         notes.append(f"Runs as part of its package (python -m {pkg[1]}), the way its authors intended.")
     else:
         cwd = script.parent
-        preview = " ".join(shlex.quote(x) for x in ["python", script.name, *args])
+        preview = " ".join(shlex.quote(x) for x in ["python", script.name, *shown])
     return Plan(script=run_script, args=args, answers=answers, cwd=cwd,
                 preview=preview, notes=notes, module=module)
 

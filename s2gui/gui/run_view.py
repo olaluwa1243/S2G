@@ -161,6 +161,7 @@ class RunView(QWidget):
     send_text = Signal(str, bool)      # text, masked
     end_input = Signal()
     install_clicked = Signal(str)      # missing package to add
+    explain_clicked = Signal()
     allow_clicked = Signal(str, str)   # sandbox: kind (network|read|write), path
 
     def __init__(self, parent=None):
@@ -216,6 +217,13 @@ class RunView(QWidget):
         self.banner.hide()
         lay.addWidget(self.banner)
 
+        self.ai_box = QTextBrowser()
+        self.ai_box.setOpenExternalLinks(True)
+        self.ai_box.setMaximumHeight(260)
+        self.ai_box.setStyleSheet("QTextBrowser { border: 1px solid #6f42c1; border-radius: 6px; padding: 6px; }")
+        self.ai_box.hide()
+        lay.addWidget(self.ai_box)
+
         self.details = QPlainTextEdit()
         self.details.setReadOnly(True)
         self.details.setFont(self.console.font())
@@ -238,6 +246,10 @@ class RunView(QWidget):
         self.allow_btn.hide()
         self.allow_btn.clicked.connect(lambda: self.allow_clicked.emit(
             self.allow_btn.property("kind"), self.allow_btn.property("path") or ""))
+        self.ai_btn = QPushButton("🤖 Explain with AI")
+        self.ai_btn.setToolTip("Sends the error and nearby code (secrets masked) to the AI you picked")
+        self.ai_btn.clicked.connect(self.explain_clicked.emit)
+        self.ai_btn.hide()
         self.log_btn = QPushButton("Show log")
         self.log_btn.setCheckable(True)
         self.log_btn.toggled.connect(self._toggle_log)
@@ -258,6 +270,7 @@ class RunView(QWidget):
         row.addWidget(self.details_btn)
         row.addWidget(self.install_btn)
         row.addWidget(self.allow_btn)
+        row.addWidget(self.ai_btn)
         row.addStretch()
         row.addWidget(self.log_btn)
         row.addWidget(self.copy_btn)
@@ -286,6 +299,10 @@ class RunView(QWidget):
         self.details_btn.setChecked(False)
         self.install_btn.hide()
         self.allow_btn.hide()
+        self.ai_btn.hide()
+        self.ai_btn.setEnabled(True)
+        self.ai_box.hide()
+        self.ai_box.clear()
         self.results.load([])
         self.log_btn.setChecked(False)
         self.log_btn.hide()
@@ -419,6 +436,29 @@ class RunView(QWidget):
         self.install_btn.setText(f"Install “{pkg}” and run again")
         self.install_btn.setProperty("pkg", pkg)
         self.install_btn.show()
+
+    def offer_explain(self) -> None:
+        self.ai_btn.setText("🤖 Explain with AI")
+        self.ai_btn.setEnabled(True)
+        self.ai_btn.show()
+
+    def ai_busy(self, what: str) -> None:
+        self.ai_btn.setEnabled(False)
+        self.ai_btn.setText("🤖 Asking…")
+        self.ai_box.setMarkdown(f"⏳ Asking {what}…")
+        self.ai_box.show()
+
+    def ai_answer(self, text: str, who: str = "") -> None:
+        self.ai_box.setMarkdown(f"#### 🤖 {who}\n\n{text}" if who else text)
+        self.ai_box.show()
+        self.ai_btn.setText("🤖 Ask again")
+        self.ai_btn.setEnabled(True)
+
+    def ai_failed(self, msg: str) -> None:
+        self.ai_box.setMarkdown(f"❌ {msg}")
+        self.ai_box.show()
+        self.ai_btn.setText("🤖 Try again")
+        self.ai_btn.setEnabled(True)
 
     def offer_allow(self, kind: str, path: str, label: str) -> None:
         self.allow_btn.setText(label)

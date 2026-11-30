@@ -103,3 +103,23 @@ class ScanWorker(QThread):
             self.done.emit(scan_folder(self.folder, log=self.log.emit, cancel=self.cancel))
         except Exception as e:
             self.error.emit(f"{type(e).__name__}: {e}")
+
+
+class ExplainWorker(QThread):
+    """Asks the configured AI to explain a crash."""
+    done = Signal(str)
+    error = Signal(str)
+
+    def __init__(self, cfg, prompt_args: dict, parent=None):
+        super().__init__(parent)
+        self.cfg = cfg
+        self.args = prompt_args
+
+    def run(self) -> None:
+        from .. import ai
+        try:
+            self.done.emit(ai.explain_crash(self.cfg, **self.args))
+        except ai.AIError as e:
+            self.error.emit(str(e))
+        except Exception as e:
+            self.error.emit(f"{type(e).__name__}: {e}")

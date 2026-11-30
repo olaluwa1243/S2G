@@ -108,9 +108,29 @@ class HomePage(QWidget):
         self.recent.itemActivated.connect(lambda it: self.open_cb(it.data(Qt.ItemDataRole.UserRole)))
         lay.addWidget(self.recent, 1)
         ok, why = sb.availability()
+        frow = QHBoxLayout()
         foot = QLabel(f"v{__version__}  ·  " + ("🛡️ sandbox ready (bubblewrap)" if ok else f"⚠️ no sandbox: {why}"))
         foot.setStyleSheet("color: #888; font-size: 11px;")
-        lay.addWidget(foot)
+        self.ai_btn = QPushButton()
+        self.ai_btn.setFlat(True)
+        self.ai_btn.setStyleSheet("color: #888; font-size: 11px;")
+        self.ai_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.ai_btn.clicked.connect(self._ai_settings)
+        frow.addWidget(foot)
+        frow.addStretch(1)
+        frow.addWidget(self.ai_btn)
+        lay.addLayout(frow)
+        self._ai_label()
+
+    def _ai_label(self) -> None:
+        from .. import ai
+        cfg = ai.load()
+        self.ai_btn.setText(f"🤖 AI: {cfg.describe()}" if cfg.provider else "🤖 Set up AI crash explanations")
+
+    def _ai_settings(self) -> None:
+        from .ai_settings import AISettings
+        AISettings(self).exec()
+        self._ai_label()
 
     def refresh(self) -> None:
         self.apps.refresh()
@@ -361,6 +381,8 @@ class MainWindow(QMainWindow):
         self.runner.end_input.connect(lambda: self.bridge and self.bridge.end_input())
         self.runner.install_clicked.connect(self.install_and_rerun)
         self.runner.allow_clicked.connect(self.allow_and_rerun)
+        self.runner.explain_clicked.connect(self.explain_crash)
+        self.last_result = None
 
         self.env_worker: Optional[EnvWorker] = None
         self.bridge: Optional[RunBridge] = None
@@ -684,7 +706,36 @@ class MainWindow(QMainWindow):
             if notes:
                 body += "<br><br>" + notes
             self.runner.show_result("bad", "💥 The script crashed", body, details)
+            self.last_result = res
+            self.runner.offer_explain()
         self._record_app_run(res, head)
+
+    def explain_crash(self) -> None:
+        from .. import ai
+        from .workers import ExplainWorker
+        res, r = self.last_result, self.script.report
+        if res is None or r is None:
+            return
+        cfg = ai.load()
+        if not cfg.ready:
+            from .ai_settings import AISettings
+            if not AISettings(self).exec():
+                return
+            self.home._ai_label()
+            cfg = ai.load()
+            if not cfg.ready:
+                return
+        form = self.script.form
+        secrets = tuple(str(v) for k, v in (form.values() if form else {}).items()
+                        if form and k in form.secret_fields() and v)
+        args = dict(script=r.script, command=self.plan.preview if self.plan else "", errors=res.errors or "",
+                    output=res.output or "", crash=res.crash, report=r, secrets=secrets,
+                    sandboxed=bool(self.run_perms.enabled) if getattr(self, "run_perms", None) else None)
+        self.runner.ai_busy(cfg.describe())
+        self.explainer = ExplainWorker(cfg, args, self)
+        self.explainer.done.connect(lambda t: self.runner.ai_answer(t, cfg.describe()))
+        self.explainer.error.connect(self.runner.ai_failed)
+        self.explainer.start()
 
     def stop_run(self) -> None:
         if self.bridge and self.bridge.running:

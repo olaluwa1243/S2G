@@ -8,12 +8,14 @@
     s2g pin script.py --name tool --set x=1     # save as an app, then: s2g run @tool
     s2g apps / s2g unpin tool
     s2g scan ~/tools [--pin-all]                # find every runnable tool in a folder
+    s2g ai setup                                # AI explains crashes (run ... --explain)
 
 Anywhere a script goes, a GitHub link works too (repo, file, gist, or owner/repo).
 """
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
 import sys
 import threading
@@ -150,6 +152,105 @@ def cmd_pin(a: argparse.Namespace) -> int:
     print("   sandbox: " + ("on" + (", internet allowed" if perms.network else ", no internet")
                             if perms.enabled else "off"))
     print(f'\nRun it with:  s2g run @"{app["name"]}"')
+    return 0
+
+
+def _maybe_explain(a, report, plan, result, values, sandboxed) -> None:
+    from . import ai
+    cfg = ai.load()
+    if a.no_explain:
+        return
+    if not cfg.ready:
+        if a.explain:
+            print("🤖 AI isn't set up yet. Run: s2g ai setup")
+        else:
+            print("💡 Want this explained in plain English? Set up AI once with: s2g ai setup")
+        return
+    if not a.explain:
+        if not sys.stdin.isatty():
+            print("🤖 Add --explain to have AI explain this crash.")
+            return
+        try:
+            ans = input(f"🤖 Ask {cfg.describe()} to explain it? [Y/n] ").strip().lower()
+        except EOFError:
+            return
+        if ans not in ("", "y", "yes"):
+            return
+    secrets = tuple(str(values.get(f.name) or "") for f in report.inputs if f.widget == "password")
+    print(f"🤖 Asking {cfg.describe()}… (sending the error and nearby code, secrets masked)")
+    try:
+        text = ai.explain_crash(cfg, script=report.script, command=plan.preview, errors=result.errors,
+                                output=result.output, crash=result.crash, report=report,
+                                secrets=secrets, sandboxed=sandboxed)
+    except ai.AIError as e:
+        print(f"❌ {e}")
+        return
+    print()
+    for line in text.splitlines():
+        print("   " + line)
+
+
+def cmd_ai(a: argparse.Namespace) -> int:
+    from . import ai
+    cfg = ai.load()
+    if a.action == "setup":
+        provider = a.provider
+        if not provider:
+            names = list(ai.PROVIDERS)
+            for i, n in enumerate(names, 1):
+                print(f"  {i}. {ai.PROVIDERS[n][0]}")
+            try:
+                provider = names[int(input("Which one? [1] ").strip() or "1") - 1]
+            except (ValueError, IndexError, EOFError):
+                print("Cancelled.")
+                return 2
+        if provider not in ai.PROVIDERS:
+            print(f"❌ Pick one of: {', '.join(ai.PROVIDERS)}")
+            return 2
+        label, url, model, needs_key = ai.PROVIDERS[provider]
+        key = a.key or ""
+        if needs_key and not key:
+            env = os.environ.get(ai.KEY_ENV[provider], "")
+            if env:
+                print(f"Using {ai.KEY_ENV[provider]} from your environment (not saved to disk).")
+            else:
+                import getpass
+                key = getpass.getpass(f"{label} API key (hidden while you type): ").strip()
+                if not key:
+                    print("Cancelled: no key.")
+                    return 2
+        new = ai.AIConfig(provider, key, a.model or "", a.url or "")
+        ai.save(new)
+        print(f"✅ Saved: {new.describe()}" + (f", key {ai.mask_key(key)}" if key else ""))
+        print("   Checking it works…")
+        try:
+            ai.test(new)
+            print("   ✅ The AI answered. Crashes can now be explained: s2g run ... --explain")
+        except ai.AIError as e:
+            print(f"   ⚠️  {e}\n   Settings are saved anyway. Fix them with: s2g ai setup")
+            return 1
+        return 0
+    if a.action == "test":
+        if not cfg.ready:
+            print("AI isn't set up. Run: s2g ai setup")
+            return 2
+        try:
+            ai.test(cfg)
+            print(f"✅ {cfg.describe()} answered.")
+            return 0
+        except ai.AIError as e:
+            print(f"❌ {e}")
+            return 1
+    if a.action == "off":
+        ai.clear()
+        print("🗑️  AI settings and key removed.")
+        return 0
+    if not cfg.provider:
+        print("AI crash explanations: not set up.\nSet up with: s2g ai setup "
+              "(Anthropic, OpenAI-compatible, or Ollama on this computer)")
+    else:
+        src = "saved" if cfg.api_key else (f"from ${ai.KEY_ENV.get(cfg.provider, '')}" if cfg.key else "none")
+        print(f"AI: {cfg.describe()}\n   key: {ai.mask_key(cfg.api_key) or src}\n   address: {cfg.url}")
     return 0
 
 
@@ -384,6 +485,7 @@ def cmd_run(a: argparse.Namespace) -> int:
                 print(f"   Try this: {c.suggestion}")
             if errfilter.hidden and not a.verbose:
                 print("   (Technical details hidden. Add --verbose to see the full error.)")
+        _maybe_explain(a, report, plan, result, values, perms.enabled)
     if app:
         import time as _t
         from .gui import store
@@ -426,6 +528,9 @@ def main() -> None:
     pr.add_argument("--allow-net", action="store_true", help="let the sandboxed script use the internet")
     pr.add_argument("--allow-read", action="append", metavar="PATH", help="extra folder/file it may read")
     pr.add_argument("--allow-write", action="append", metavar="PATH", help="extra folder/file it may change")
+    xp = pr.add_mutually_exclusive_group()
+    xp.add_argument("--explain", action="store_true", help="if it crashes, have AI explain it without asking")
+    xp.add_argument("--no-explain", action="store_true", help="never offer an AI explanation")
 
     pg = sub.add_parser("gui", help="open the S2G window")
     pg.add_argument("script", nargs="?", help="a .py file or a GitHub link")
@@ -447,6 +552,13 @@ def main() -> None:
     psb.add_argument("--no-sandbox", dest="sandbox", action="store_false")
     pp.add_argument("--allow-net", action="store_true", help="let it use the internet inside the sandbox")
 
+    pai = sub.add_parser("ai", help="set up AI crash explanations")
+    pai.add_argument("action", nargs="?", choices=["status", "setup", "test", "off"], default="status")
+    pai.add_argument("--provider", choices=["anthropic", "openai", "ollama"])
+    pai.add_argument("--key", help="API key (leave out to type it hidden)")
+    pai.add_argument("--model", help="model name (default depends on provider)")
+    pai.add_argument("--url", help="API address, e.g. for Groq/OpenRouter/LM Studio or a remote Ollama")
+
     ps = sub.add_parser("scan", help="find every runnable tool in a folder (runs nothing)")
     ps.add_argument("folder")
     ps.add_argument("--pin-all", action="store_true", help="pin every tool that's ready to run")
@@ -464,6 +576,8 @@ def main() -> None:
         sys.exit(cmd_apps(a))
     elif a.cmd == "pin":
         sys.exit(cmd_pin(a))
+    elif a.cmd == "ai":
+        sys.exit(cmd_ai(a))
     elif a.cmd == "scan":
         sys.exit(cmd_scan(a))
     elif a.cmd == "unpin":
