@@ -5,6 +5,8 @@
     s2g run script.py|link --set width=800 --set input_folder=./pics
     s2g fetch https://github.com/owner/repo     # download only, list the scripts
     s2g envs                                    # list cached environments
+    s2g pin script.py --name tool --set x=1     # save as an app, then: s2g run @tool
+    s2g apps / s2g unpin tool
 
 Anywhere a script goes, a GitHub link works too (repo, file, gist, or owner/repo).
 """
@@ -94,7 +96,7 @@ def cmd_apps(a: argparse.Namespace) -> int:
     from .gui.apps import STATUS_ICON, time_ago
     apps = store.apps()
     if not apps:
-        print("No saved apps yet. Open a script in the window and click 📌 Pin as app.")
+        print("No saved apps yet. Pin one with:  s2g pin script.py --name NAME --set field=value\n(or open it in the window and click 📌 Pin as app)")
         return 0
     for x in apps:
         st = STATUS_ICON.get(x.get("last_status") or "", " ")
@@ -102,6 +104,65 @@ def cmd_apps(a: argparse.Namespace) -> int:
         print(f"{x.get('icon', '🧩')} {x['name']:<24} {st} {time_ago(x.get('last_run')):<10}{head}")
         print(f"   {x['script']}")
     print('\nRun one with:  s2g run @"NAME"   (add --set NAME=VALUE to change a field)')
+    return 0
+
+
+def cmd_pin(a: argparse.Namespace) -> int:
+    from .gui import store
+    from .gui.apps import guess_icon, suggest_name
+    from . import sandbox as sb
+    from .intake import origin_of
+    script = resolve_script(a.script, a.pick)
+    path = Path(script).expanduser().resolve()
+    if not path.is_file():
+        print(f"❌ Can't find {script}")
+        return 2
+    report = analyze(str(path))
+    values = _parse_sets(a.set or [])
+    known = {f.name for f in report.inputs}
+    values = {(k if k in known else k.replace("-", "_")): v for k, v in values.items()}
+    unknown = [k for k in values if k not in known]
+    if unknown:
+        print(f"❌ {path.name} has no field called: {', '.join(unknown)}")
+        if known:
+            print("   Fields it has: " + ", ".join(sorted(known)))
+        return 2
+    origin = origin_of(path)
+    name = (a.name or suggest_name(str(path), origin)).strip()
+    if find_app(name) and not isinstance(find_app(name), list) and \
+            find_app(name)["name"].lower() == name.lower():
+        print(f"❌ You already have an app called {name!r}. Pick another --name or `s2g unpin {name}` first.")
+        return 2
+    perms = sb.default_permissions(report, downloaded=bool(origin))
+    if a.sandbox is not None:
+        perms.enabled = a.sandbox and sb.available()
+    perms.network = perms.network or a.allow_net
+    secret = {f.name for f in report.inputs if f.widget == "password"}
+    dropped = [k for k in values if k in secret]
+    app = store.add_app(str(path), name, a.icon or guess_icon(report, name), values, perms.to_dict(),
+                        trusted=a.i_trust_this, secret_fields=secret)
+    print(f"📌 Pinned {app['icon']} {app['name']}  →  {path}")
+    for k, v in app["values"].items():
+        print(f"   {k} = {v}")
+    if dropped:
+        print(f"   (not saved, secret: {', '.join(dropped)})")
+    print("   sandbox: " + ("on" + (", internet allowed" if perms.network else ", no internet")
+                            if perms.enabled else "off"))
+    print(f'\nRun it with:  s2g run @"{app["name"]}"')
+    return 0
+
+
+def cmd_unpin(a: argparse.Namespace) -> int:
+    from .gui import store
+    app = find_app(a.name)
+    if isinstance(app, list):
+        print("❌ More than one app matches: " + ", ".join(x["name"] for x in app))
+        return 2
+    if not app:
+        print(f"❌ No saved app called {a.name.lstrip('@')!r}. See them with: s2g apps")
+        return 2
+    store.remove_app(app["id"])
+    print(f"🗑️  Unpinned {app['name']}")
     return 0
 
 
@@ -317,6 +378,21 @@ def main() -> None:
     sub.add_parser("envs", help="list cached environments")
     sub.add_parser("apps", help="list your saved apps")
 
+    pp = sub.add_parser("pin", help="save a script as an app with preset values")
+    pp.add_argument("script", help="a .py file or a GitHub link")
+    pp.add_argument("--name", help="app name (default: guessed from the script)")
+    pp.add_argument("--icon", help="an emoji for the tile")
+    pp.add_argument("--pick", metavar="FILE", help="which script to use when a repo has several")
+    pp.add_argument("--set", action="append", metavar="NAME=VALUE", help="preset a form field")
+    pp.add_argument("--i-trust-this", action="store_true", help="don't ask about risky code when running")
+    psb = pp.add_mutually_exclusive_group()
+    psb.add_argument("--sandbox", dest="sandbox", action="store_true", default=None)
+    psb.add_argument("--no-sandbox", dest="sandbox", action="store_false")
+    pp.add_argument("--allow-net", action="store_true", help="let it use the internet inside the sandbox")
+
+    pu = sub.add_parser("unpin", help="remove a saved app")
+    pu.add_argument("name")
+
     a = p.parse_args()
     if a.cmd == "analyze":
         show(resolve_script(a.script, a.pick))
@@ -324,6 +400,10 @@ def main() -> None:
         sys.exit(cmd_fetch(a))
     elif a.cmd == "apps":
         sys.exit(cmd_apps(a))
+    elif a.cmd == "pin":
+        sys.exit(cmd_pin(a))
+    elif a.cmd == "unpin":
+        sys.exit(cmd_unpin(a))
     elif a.cmd == "gui":
         from .gui import main as gui_main
         sys.exit(gui_main([a.script] if a.script else []))

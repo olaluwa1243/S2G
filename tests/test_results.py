@@ -108,3 +108,31 @@ def test_cli_apps_and_run_by_name(tmp_path, monkeypatch, capsys):
     assert e.value.code == 0 and "hi Sosa" in out, out
     assert store.app(a["id"])["last_status"] == "ok"
     assert store.app(a["id"])["last_headline"] == "Done: 1 greeting"
+
+
+def test_cli_pin_run_unpin(tmp_path, monkeypatch, capsys):
+    import sys
+    monkeypatch.setenv("S2G_HOME", str(tmp_path / "home"))
+    from s2gui.gui import store
+    from s2gui import __main__ as cli
+    script = tmp_path / "greet.py"
+    script.write_text("import argparse\nap = argparse.ArgumentParser()\nap.add_argument('--name', required=True)\n"
+                      "ap.add_argument('--api-key')\na = ap.parse_args()\nprint('hi', a.name)\n")
+
+    def s2g(*args):
+        monkeypatch.setattr(sys, "argv", ["s2g", *args])
+        with pytest.raises(SystemExit) as e:
+            cli.main()
+        return e.value.code, capsys.readouterr().out
+
+    code, out = s2g("pin", str(script), "--set", "nmae=x")
+    assert code == 2 and "no field called: nmae" in out and "name" in out
+    code, out = s2g("pin", str(script), "--name", "hello", "--set", "name=Sosa", "--set", "api_key=shh")
+    assert code == 0 and "Pinned" in out and "api_key" in out and "shh" not in out, out
+    assert store.apps()[0]["values"] == {"name": "Sosa"}
+    code, out = s2g("pin", str(script), "--name", "hello")
+    assert code == 2 and "already have" in out
+    code, out = s2g("run", "@hello", "--no-vuln-check")
+    assert code == 0 and "hi Sosa" in out, out
+    code, out = s2g("unpin", "hello")
+    assert code == 0 and not store.apps()
