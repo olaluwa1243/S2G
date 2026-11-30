@@ -452,3 +452,20 @@ def test_no_files_keeps_console(win, tmp_path):
     assert pump(lambda: finished(win), 240)
     assert not win.runner.results.isVisible() and win.runner.console.isVisible()
     assert "Processed 3 items" in win.runner.banner.text()
+
+
+def test_missing_output_file_is_flagged(win, tmp_path):
+    p = write(tmp_path, "saver.py", """
+        import argparse, time
+        ap = argparse.ArgumentParser()
+        ap.add_argument("--output-file")
+        a = ap.parse_args()
+        print("Results: 0 found so far")
+        # only writes at the very end, like pagodo's JSON file
+    """)
+    win.open_script(p)
+    win.script.form.editors["output_file"].set_value(str(tmp_path / "out.json"))
+    win.script.run_btn.click()
+    assert pump(lambda: finished(win), 240)
+    assert "wasn't created" in win.runner.banner.text()
+    shot(win, "31_missing_output")

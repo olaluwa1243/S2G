@@ -404,6 +404,8 @@ class RunView(QWidget):
         """Results first: the files list takes the space, the log folds behind a button."""
         self.results.load(changes)
         has_real = any(not c.is_log for c in changes)
+        # only logs changed: keep the panel small, the console is still the main thing
+        self.results.setMaximumHeight(16777215 if has_real else 180)
         if has_real:
             self.log_btn.setChecked(False)
             self.console.hide()

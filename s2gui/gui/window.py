@@ -488,6 +488,15 @@ class MainWindow(QMainWindow):
         # the result, not just the output: files it made/changed + its own summary line
         changed = rs.changes(getattr(self, "_before", {}), rs.snapshot(getattr(self, "_watch", [])))
         self.runner.show_files(changed)
+        missing = rs.missing_outputs(self.script.report, self.script.form.values(), self.plan.cwd) \
+            if self.script.report and self.script.form else []
+        if missing and not res.blocked:
+            why = ("Some scripts only write their results when they finish, so stopping early "
+                   "can leave it unwritten." if res.stopped_by_user else
+                   "The script didn't write it. It may have had nothing to save.")
+            miss = "<br>".join(f"⚠️ <b>{html.escape(sb._tilde(pth))}</b> ({html.escape(lbl)}) wasn't created."
+                               for lbl, pth in missing)
+            notes = miss + "<br>" + why + ("<br><br>" + notes if notes else "")
         head = rs.headline((res.output or "") + "\n" + (res.errors or ""))
         if head and (res.success or res.stopped_by_user):
             line = f"📊 <b>{html.escape(head)}</b>"

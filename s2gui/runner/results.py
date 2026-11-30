@@ -180,3 +180,21 @@ def watch_dirs(project: Path, cwd: Optional[Path], extra: Iterable[str] = ()) ->
             continue
         out.append(d)
     return out
+
+
+def missing_outputs(report, values: dict, cwd: Optional[Path]) -> list[tuple[str, str]]:
+    """Output files filled in the form that the run never created: [(label, path)]."""
+    from ..analyzer.inputs import SAVE_WORDS
+    out = []
+    for f in report.inputs:
+        v = values.get(f.name)
+        if not v or not isinstance(v, str) or f.widget not in ("file", "folder", "text"):
+            continue
+        if not SAVE_WORDS.search(f.name):
+            continue
+        p = Path(v).expanduser()
+        if not p.is_absolute() and cwd:
+            p = Path(cwd) / p
+        if not p.exists():
+            out.append((f.label, str(p)))
+    return out

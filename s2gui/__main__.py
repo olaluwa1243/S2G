@@ -192,6 +192,8 @@ def cmd_run(a: argparse.Namespace) -> int:
     changed = rs.changes(before, rs.snapshot(watch))
     if head and (result.success or result.stopped_by_user):
         print(f"📊 {head}")
+    for lbl, pth in rs.missing_outputs(report, values, plan.cwd):
+        print(f"⚠️  {pth} ({lbl}) wasn't created")
     if changed:
         print("📄 Results:")
         for c in changed[:15]:
