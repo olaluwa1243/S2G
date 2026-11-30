@@ -221,6 +221,9 @@ def cmd_run(a: argparse.Namespace) -> int:
         print(f"💥 Crashed (exit code {result.exit_code}) after {result.seconds:.1f}s")
         if result.crash:
             c = result.crash
+            from .analyzer.deps import _local_modules
+            from .runner.crash import localize
+            localize(c, _local_modules(Path(a.script)))
             where = f" (line {c.line})" if c.line else ""
             print(f"   What happened{where}: {c.explanation}")
             if c.suggestion:

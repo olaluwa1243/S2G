@@ -23,6 +23,22 @@ _SECRET_WORDS = re.compile(r"(password|passwd|token|secret|api[_-]?key)", re.I)
 _TYPE_NAMES = {"int": "int", "float": "float", "str": "str", "bool": "bool"}
 
 
+_KIND_NAMES = {"type", "mode", "kind", "method", "format", "fmt", "action", "command", "cmd",
+               "level", "loglevel", "log_level", "style", "engine", "backend", "protocol"}
+
+
+def _short_label(flag: str, help_text: str) -> Optional[str]:
+    """'-a' with help 'Perform AXFR with standard enumeration.' -> 'Perform AXFR with standard
+    enumeration (-a)'. One-letter names tell you nothing; the help does."""
+    if not help_text:
+        return None
+    first = re.split(r"(?<=[a-z0-9)])[.;:](\s|$)|\s\(|,\s", help_text.strip(), maxsplit=1)[0].strip()
+    first = re.sub(r"\s+", " ", first)
+    if len(first) > 48:
+        first = first[:47].rsplit(" ", 1)[0] + "…"
+    return f"{first[:1].upper()}{first[1:]} ({flag})" if first else None
+
+
 def guess_widget(name: str, value_type: str = "str", choices=None, help_text: str = "") -> str:
     if choices:
         return "dropdown"
@@ -30,7 +46,10 @@ def guess_widget(name: str, value_type: str = "str", choices=None, help_text: st
         return "checkbox"
     if value_type in ("int", "float"):
         return "number"
-    hay = f"{name} {help_text}"
+    if name.lower() in _KIND_NAMES:
+        return "text"  # "type of enumeration (... using a dictionary file)" is a mode, not a path
+    # long help texts mention files in passing; only short ones are a reliable hint
+    hay = f"{name} {help_text}" if len(help_text) <= 120 else name
     if _SECRET_WORDS.search(hay):
         return "password"
     if _DIR_WORDS.search(hay):
@@ -47,7 +66,7 @@ ACRONYMS = {
     "ip": "IP", "ips": "IPs", "ipv4": "IPv4", "ipv6": "IPv6", "url": "URL", "urls": "URLs",
     "uri": "URI", "api": "API", "json": "JSON", "csv": "CSV", "xml": "XML", "yaml": "YAML",
     "html": "HTML", "http": "HTTP", "https": "HTTPS", "pdf": "PDF", "id": "ID", "ids": "IDs",
-    "ble": "BLE", "mdns": "mDNS", "dns": "DNS", "tcp": "TCP", "udp": "UDP", "ssl": "SSL",
+    "ble": "BLE", "mdns": "mDNS", "dns": "DNS", "ns": "NS", "dnssec": "DNSSEC", "axfr": "AXFR", "mx": "MX", "txt": "TXT", "srv": "SRV", "tcp": "TCP", "udp": "UDP", "ssl": "SSL",
     "tls": "TLS", "ssh": "SSH", "ftp": "FTP", "mac": "MAC", "oui": "OUI", "cidr": "CIDR",
     "lan": "LAN", "wifi": "Wi-Fi", "iot": "IoT", "usb": "USB", "cpu": "CPU", "gpu": "GPU",
     "ai": "AI", "llm": "LLM", "sql": "SQL", "db": "DB", "os": "OS", "fps": "FPS", "dpi": "DPI",
@@ -156,8 +175,11 @@ def _argparse(tree: ast.AST, aliases) -> list[InputField]:
             vtype = _type_of(kwarg(node, "type"), aliases)
 
         widget = "file" if vtype == "path" else guess_widget(dest, vtype, choices, help_text)
+        label = _labelize(dest)
+        if len(dest) <= 2 and not positional:
+            label = _short_label(flag or names[0], help_text) or label
         fields.append(InputField(
-            name=dest, label=_labelize(dest), source="argparse", widget=widget,
+            name=dest, label=label, source="argparse", widget=widget,
             required=required, default=default,
             choices=list(choices) if isinstance(choices, (list, tuple, set)) else None,
             help=help_text, flag=None if positional else flag,
@@ -351,6 +373,21 @@ def _constants(tree: ast.Module) -> list[InputField]:
 
 
 # ---------------------------------------------------------------- public
+def flag_options(tree: ast.Module) -> tuple[str, list[InputField]]:
+    """Only argparse/click/typer options (used when following a wrapper into another file)."""
+    from .astutil import attach_parents
+    attach_parents(tree)
+    aliases = build_import_map(tree)
+    roots = {v.split(".")[0] for v in aliases.values()}
+    for kind, finder in (("argparse", _argparse), ("click", _click), ("typer", _typer)):
+        if kind not in roots:
+            continue
+        found = finder(tree, aliases)
+        if found:
+            return kind, found
+    return "none", []
+
+
 def detect(tree: ast.Module) -> tuple[str, list[InputField], bool]:
     """Returns (interface, inputs, runs_on_its_own)."""
     aliases = build_import_map(tree)

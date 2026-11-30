@@ -127,7 +127,11 @@ class ScriptRun:
     # ------------------------------------------------------------ lifecycle
     def start(self) -> None:
         env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8",
-               "PYTHONPATH": str(self.plan.cwd),
+               # the project's own packages must import from anywhere in it (tools/x.py -> import pkg)
+               "PYTHONPATH": os.pathsep.join(dict.fromkeys(
+                   [str(self.plan.cwd), str(self.project)]
+                   + ([str(self.project / "src")] if (self.project / "src").is_dir() else [])
+                   + ([os.environ["PYTHONPATH"]] if os.environ.get("PYTHONPATH") else []))),
                # S2G renders colors, so let tools (rich, click, pytest...) use them
                "FORCE_COLOR": "1", "CLICOLOR_FORCE": "1", "PY_COLORS": "1",
                "PYTHON_COLORS": "0",  # ...but keep Python's own tracebacks plain for the crash translator

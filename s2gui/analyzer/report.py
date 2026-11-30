@@ -5,6 +5,7 @@ the env builder and the runner all read from.
 """
 from __future__ import annotations
 
+from typing import Optional
 from dataclasses import dataclass, field, asdict
 from typing import Any, Optional
 
@@ -63,6 +64,7 @@ class Report:
     system_tools: list[str] = field(default_factory=list)
     bugs: list[Finding] = field(default_factory=list)
     security: list[Finding] = field(default_factory=list)
+    options_from: Optional[str] = None  # the options live in another file (thin wrapper), e.g. pkg/cli.py
 
     # ---- derived summaries ----
     @property

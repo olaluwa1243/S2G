@@ -372,14 +372,40 @@ def find_entries(root: Path, repo_name: str = "", hint: str = "", limit: int = 3
         elif readme and re.search(rf"python3?\s+\S*{re.escape(name)}\b", readme):
             score += 2
             why.append("mentioned in the README")
-        if rel_posix in scripts_from_pyproject:
-            score += 3
-            why.append("listed as a command in pyproject")
+        cmd = scripts_from_pyproject.get(rel_posix)
+        if cmd:
+            score += 5
+            why.append(f"the project's `{cmd}` command")
+            if readme and re.search(rf"(^|\s|`)(uv run |pipx run |poetry run )?{re.escape(cmd)}(\s|`|$)",
+                                    readme, re.M):
+                score += 4
+                why.append("the README uses it")
+        if DEV_HELPER.search(p.stem):
+            score -= 5
+            why.append("looks like a developer helper")
+        delegated = None
+        if "takes input" not in why and (score > 0 or name == "__main__.py") and \
+                re.search(r"^\s*(from|import)\s", text, re.M):
+            try:
+                from ..analyzer.follow import find_options
+                from ..analyzer.inputs import flag_options
+                hit = find_options(p, flag_options)
+            except Exception:
+                hit = None
+            if hit:
+                delegated = hit[0]
+                score += 3
+                try:
+                    why.append(f"takes input (options in {hit[0].relative_to(root)})")
+                except ValueError:
+                    why.append("takes input")
         score -= len(dirs)
         if any(d.lower() in LOW_DIRS for d in dirs):
             score -= 4
+        elif any(d.lower() in DEV_DIRS for d in dirs):
+            score -= 2
         in_package = (p.parent / "__init__.py").exists()
-        if name == "__main__.py" and not re.search(r"\b(argparse|click|typer)\b", text):
+        if name == "__main__.py" and not delegated and not re.search(r"\b(argparse|click|typer)\b", text):
             score -= 4  # usually a one-line wrapper; the real options live in another file
         elif re.search(r"^\s*from\s+\.", text, re.M) and not in_package:
             score -= 4  # relative imports outside a package can't work at all
@@ -392,22 +418,33 @@ def find_entries(root: Path, repo_name: str = "", hint: str = "", limit: int = 3
     return out
 
 
-def _pyproject_scripts(root: Path) -> set[str]:
-    """[project.scripts] targets as file paths ("pkg.cli:main" -> "pkg/cli.py")."""
+def _pyproject_scripts(root: Path) -> dict[str, str]:
+    """[project.scripts] targets as file paths -> command name ("pkg.cli:main" -> "pkg/cli.py")."""
     p = root / "pyproject.toml"
     if not p.is_file():
-        return set()
+        return {}
     try:
         import tomllib
         data = tomllib.loads(p.read_text(errors="ignore"))
     except Exception:
-        return set()
-    out = set()
-    for target in (data.get("project", {}).get("scripts", {}) or {}).values():
-        mod = str(target).split(":")[0]
-        out.add(mod.replace(".", "/") + ".py")
-        out.add("src/" + mod.replace(".", "/") + ".py")
+        return {}
+    out: dict[str, str] = {}
+    scripts = dict(data.get("project", {}).get("scripts", {}) or {})
+    scripts.update(data.get("tool", {}).get("poetry", {}).get("scripts", {}) or {})
+    for cmd, target in scripts.items():
+        if not isinstance(target, str):
+            continue
+        mod = target.split(":")[0]
+        for f in (mod.replace(".", "/") + ".py", "src/" + mod.replace(".", "/") + ".py",
+                  mod.replace(".", "/") + "/__main__.py"):
+            out.setdefault(f, cmd)
     return out
+
+
+# helpers that build docs/releases for the project's developers, not the tool itself
+DEV_HELPER = re.compile(r"^(generate|gen|build|bump|release|make|update|sync|lint|format|setup|conf|"
+                        r"conftest|noxfile|tasks|fabfile|docs?|publish|deploy|changelog|version)(_|$)", re.I)
+DEV_DIRS = {"tools", "dev", "ci", "docs", "doc", "scripts", ".github", "utils", "hack", "contrib"}
 
 
 # ---------------------------------------------------------------- main entry

@@ -140,6 +140,10 @@ CLI: `s2g run tool.py --sandbox --allow-net --allow-read ~/Data --allow-write ~/
 
 Limits: raw sockets / ARP scans and anything needing root won't work sandboxed; turn the sandbox off for those if you trust the script.
 
+## Wrapper scripts
+
+Many tools ship an entry file that only starts the real code (`from tool import __main__; __main__.main()`), with the options in another file (`tool/cli.py`). S2G follows the project's own imports to find those options, so the form shows them while S2G still runs the entry file. The entry picker also prefers the project's real command (from `[project.scripts]` and the README) over developer helpers like `tools/generate_manpage.py`, and every script can import the project's own packages, even from a subfolder.
+
 ## Results, not just output (Phase 6a)
 
 The console shows what a script *prints*. What you usually want is what it *produced*. After every run S2G compares the project folder (and any folders the script may write to) before and after, then shows:
@@ -162,7 +166,7 @@ s2gui/
   gui/             Phase 3: window, form builder, run screen, background workers, saved state
   intake/          Phase 4: link parsing, safe download + unpack, picking the script
   sandbox/         Phase 5: bubblewrap command, permissions, suggestions, 'what got blocked'
-tests/             119 tests (GUI ones drive the real window headlessly; intake ones use a fake
+tests/             124 tests (GUI ones drive the real window headlessly; intake ones use a fake
                    GitHub on localhost, so the suite never touches the internet)
 ```
 

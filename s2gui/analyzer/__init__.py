@@ -9,7 +9,7 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-from . import bugs, deps, inputs, security
+from . import follow, bugs, deps, inputs, security
 from .astutil import attach_parents
 from .report import Dependency, Finding, InputField, Report
 
@@ -55,6 +55,23 @@ def _analyze(source: str, path: Path) -> Report:
     # 3. What needs installing?
     report.dependencies, report.system_tools, typo = deps.detect(tree, path)
     report.security += typo
+
+    # 2b. A thin wrapper ("from tool import __main__; __main__.main()"): the options live in
+    # the project's own code. Follow the imports to find them.
+    flaggy = any(f.source in ("argparse", "click", "typer") for f in report.inputs)
+    relative = any(isinstance(n, ast.ImportFrom) and n.level for n in ast.walk(tree))
+    if not flaggy and (relative or any(d.kind == "local" for d in report.dependencies)) and path.is_file():
+        hit = follow.find_options(path, inputs.flag_options)
+        if hit:
+            src, iface, opts = hit
+            prompts = [f for f in report.inputs if f.source == "input()"]
+            report.interface, report.inputs = iface, opts + prompts
+            try:
+                report.options_from = str(src.relative_to(deps.project_root(path)))
+            except ValueError:
+                report.options_from = src.name
+            report.runs_on_its_own = True
+            report.bugs = [b for b in report.bugs if b.category != "nothing-runs"]
 
     # 4. Bugs
     report.min_python = bugs.min_python(tree)

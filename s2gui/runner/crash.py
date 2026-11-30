@@ -88,3 +88,20 @@ def explain(etype: str, detail: str) -> tuple[str, str]:
     if etype == "SystemExit":
         return ("The script stopped itself.", "")
     return (f"The script crashed with {etype}: {d}", "")
+
+
+def is_local_module(crash, local_names) -> bool:
+    """A 'missing module' that's actually part of the project itself (never pip-install those)."""
+    if not crash or not crash.error_type.endswith(("ModuleNotFoundError", "ImportError")):
+        return False
+    m = re.search(r"'([^']+)'", crash.detail)
+    return bool(m and m.group(1).split(".")[0] in local_names)
+
+
+def localize(crash, local_names) -> None:
+    if is_local_module(crash, local_names):
+        name = re.search(r"'([^']+)'", crash.detail).group(1)
+        crash.explanation = (f'"{name}" is part of this project\'s own code, but Python couldn\'t '
+                             f'find it from where this script runs.')
+        crash.suggestion = ("This file probably isn't the tool's real starting point. Go back and pick "
+                            "another script from this project (S2G's picker lists them best first).")

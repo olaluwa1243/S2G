@@ -170,6 +170,8 @@ def report_html(r: Report) -> str:
             "typer": "command-line options (typer)", "sys.argv": "command-line values",
             "input": "questions it asks while running", "constants": "settings at the top of the file",
             "gui": "its own window (S2G will just launch it)", "none": "no inputs"}.get(r.interface, r.interface)
+    if r.options_from:
+        kind += f" (read from {r.options_from}, this file just starts it)"
     out.append(f"<p><b>How it takes input:</b> {e(kind)}<br>"
                f"<b>Needs Python:</b> {e(r.min_python)} or newer</p>")
 
@@ -535,11 +537,16 @@ class MainWindow(QMainWindow):
             body = ""
             if res.crash:
                 c = res.crash
+                from ..analyzer.deps import _local_modules
+                from ..runner.crash import is_local_module, localize
+                local = _local_modules(Path(self.script.report.script))
+                localize(c, local)
                 where = f" (line {c.line})" if c.line else ""
                 body = f"<b>What happened{where}:</b> {html.escape(c.explanation)}"
                 if c.suggestion:
                     body += f"<br><b>Try this:</b> {html.escape(c.suggestion)}"
-                if c.error_type.endswith(("ModuleNotFoundError", "ImportError")):
+                if c.error_type.endswith(("ModuleNotFoundError", "ImportError")) and \
+                        not is_local_module(c, local):
                     m = re.search(r"'([^']+)'", c.detail)
                     if m:
                         mod = m.group(1).split(".")[0]
