@@ -5,13 +5,110 @@ import re
 import time
 from pathlib import Path
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor, QFont, QTextCharFormat, QTextCursor
-from PySide6.QtWidgets import (QApplication, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit,
-                               QPushButton, QVBoxLayout, QWidget)
+import html as _html
+import os
+
+from PySide6.QtCore import Qt, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QTextCharFormat, QTextCursor
+from PySide6.QtWidgets import (QApplication, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
+                               QListWidget, QListWidgetItem, QPlainTextEdit, QPushButton, QTextBrowser,
+                               QVBoxLayout, QWidget)
 
 from ..runner import StderrFilter
 from ..runner.output import AnsiStream
+from ..runner import results as rs
+
+_URL = re.compile(r"https?://[^\s<>\"']+")
+
+
+class ResultsPanel(QFrame):
+    """After a run: the files it made or changed, with a preview. The result, not the log."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("results")
+        self.setStyleSheet("#results { border: 1px solid #3fb950; border-radius: 6px; }")
+        lay = QVBoxLayout(self)
+        self.heading = QLabel()
+        self.heading.setStyleSheet("font-size: 14px; font-weight: bold;")
+        self.heading.setWordWrap(True)
+        lay.addWidget(self.heading)
+        body = QHBoxLayout()
+        left = QVBoxLayout()
+        self.files = QListWidget()
+        self.files.setMinimumWidth(260)
+        self.files.currentRowChanged.connect(self._select)
+        self.files.itemDoubleClicked.connect(lambda _i: self.open_file())
+        left.addWidget(self.files, 1)
+        btns = QHBoxLayout()
+        self.open_btn = QPushButton("Open")
+        self.open_btn.clicked.connect(self.open_file)
+        self.folder_btn = QPushButton("Show in folder")
+        self.folder_btn.clicked.connect(self.open_folder)
+        btns.addWidget(self.open_btn)
+        btns.addWidget(self.folder_btn)
+        left.addLayout(btns)
+        body.addLayout(left, 2)
+        self.preview = QTextBrowser()
+        self.preview.setOpenExternalLinks(True)
+        self.preview.setFont(QFont("monospace"))
+        body.addWidget(self.preview, 3)
+        lay.addLayout(body, 1)
+        self.changes: list[rs.Change] = []
+        self.hide()
+
+    def load(self, changes: list[rs.Change]) -> None:
+        self.changes = changes
+        self.files.clear()
+        real = [c for c in changes if not c.is_log]
+        n = len(real)
+        logs = len(changes) - n
+        if n:
+            self.heading.setText(f"📄 {n} file{'s' if n != 1 else ''} made or changed"
+                                 + (f" (+{logs} log)" if logs else ""))
+        else:
+            self.heading.setText("📜 Only log files changed")
+        for c in changes:
+            icon = "📜" if c.is_log else ("🆕" if c.kind == "new" else "✏️")
+            bits = [rs.human_size(c.size)]
+            lines = rs.count_lines(c.path)
+            if lines is not None and not c.is_log:
+                bits.insert(0, f"{lines} line{'s' if lines != 1 else ''}")
+            item = QListWidgetItem(f"{icon} {c.name}   ·  {' · '.join(bits)}")
+            item.setToolTip(c.path)
+            self.files.addItem(item)
+        self.setVisible(bool(changes))
+        if changes:
+            self.files.setCurrentRow(0)
+
+    def current(self):
+        i = self.files.currentRow()
+        return self.changes[i] if 0 <= i < len(self.changes) else None
+
+    def _select(self, i: int) -> None:
+        c = self.current()
+        if not c:
+            self.preview.clear()
+            return
+        text = rs.preview(c.path)
+        if text is None:
+            self.preview.setHtml(f"<i>{_html.escape(c.name)} isn't a text file. Use Open to view it.</i>")
+        elif not text.strip():
+            self.preview.setHtml("<i>The file is empty.</i>")
+        else:
+            esc = _html.escape(text)
+            esc = _URL.sub(lambda m: f"<a href='{m.group(0)}'>{m.group(0)}</a>", esc)
+            self.preview.setHtml(f"<pre style='white-space:pre-wrap'>{esc}</pre>")
+
+    def open_file(self) -> None:
+        c = self.current()
+        if c:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(c.path))
+
+    def open_folder(self) -> None:
+        c = self.current()
+        if c:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(c.path)))
 
 _SECRET = re.compile(r"(password|passwd|token|secret|api[ _-]?key|pin\b)", re.I)
 
@@ -86,6 +183,9 @@ class RunView(QWidget):
         self.command.setMinimumWidth(1)
         lay.addWidget(self.command)
 
+        self.results = ResultsPanel()
+        lay.addWidget(self.results, 2)
+
         self.console = Console()
         lay.addWidget(self.console, 1)
 
@@ -138,6 +238,10 @@ class RunView(QWidget):
         self.allow_btn.hide()
         self.allow_btn.clicked.connect(lambda: self.allow_clicked.emit(
             self.allow_btn.property("kind"), self.allow_btn.property("path") or ""))
+        self.log_btn = QPushButton("Show log")
+        self.log_btn.setCheckable(True)
+        self.log_btn.toggled.connect(self._toggle_log)
+        self.log_btn.hide()
         self.copy_btn = QPushButton("Copy output")
         self.copy_btn.setToolTip("Copies what the script printed (not the setup steps)")
         self.copy_btn.clicked.connect(lambda: QApplication.clipboard().setText(self.script_text()))
@@ -155,6 +259,7 @@ class RunView(QWidget):
         row.addWidget(self.install_btn)
         row.addWidget(self.allow_btn)
         row.addStretch()
+        row.addWidget(self.log_btn)
         row.addWidget(self.copy_btn)
         row.addWidget(self.save_btn)
         row.addWidget(self.stop_btn)
@@ -181,6 +286,10 @@ class RunView(QWidget):
         self.details_btn.setChecked(False)
         self.install_btn.hide()
         self.allow_btn.hide()
+        self.results.load([])
+        self.log_btn.setChecked(False)
+        self.log_btn.hide()
+        self.console.show()
         self.errfilter = StderrFilter()
         self.setup_hidden: list[str] = []
         self.set_waiting(None)
@@ -290,6 +399,19 @@ class RunView(QWidget):
             self.details_btn.show()
         self.set_phase("done")
         self.set_waiting(None)
+
+    def show_files(self, changes) -> None:
+        """Results first: the files list takes the space, the log folds behind a button."""
+        self.results.load(changes)
+        has_real = any(not c.is_log for c in changes)
+        if has_real:
+            self.log_btn.setChecked(False)
+            self.console.hide()
+            self.log_btn.show()
+
+    def _toggle_log(self, on: bool) -> None:
+        self.console.setVisible(on)
+        self.log_btn.setText("Hide log" if on else "Show log")
 
     def offer_install(self, pkg: str) -> None:
         self.install_btn.setText(f"Install “{pkg}” and run again")

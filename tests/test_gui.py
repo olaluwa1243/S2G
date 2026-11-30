@@ -413,3 +413,42 @@ def test_success_but_internet_blocked(win, tmp_path):
     assert "blocked its internet" in win.runner.banner.text()
     assert win.runner.allow_btn.isVisible()
     shot(win, "24_sandbox_quiet_net")
+
+
+# ---------------------------------------------------------------- Phase 6a: results
+def test_results_panel_shows_files_not_just_log(win, tmp_path):
+    p = write(tmp_path, "scrape.py", """
+        import json
+        urls = ["https://example.com/a", "https://example.com/b"]
+        open("found.txt", "w").write("\\n".join(urls) + "\\n")
+        json.dump({"urls": urls}, open("found.json", "w"))
+        open("scrape.log", "w").write("chatty log")
+        for i in range(30):
+            print("working on item", i)
+        print("Total URLs found: 2")
+    """)
+    win.open_script(p)
+    win.script.run_btn.click()
+    assert pump(lambda: finished(win), 240)
+    rv = win.runner
+    assert "Total URLs found: 2" in rv.banner.text()
+    assert rv.results.isVisible()
+    names = [c.name for c in rv.results.changes]
+    assert set(names) == {"found.txt", "found.json", "scrape.log"} and names[-1] == "scrape.log"
+    assert "https://example.com/a" in rv.results.preview.toPlainText()
+    assert not rv.console.isVisible() and rv.log_btn.isVisible()   # log folds away
+    shot(win, "30_results")
+    rv.log_btn.click()
+    assert rv.console.isVisible() and "working on item 29" in rv.console.toPlainText()
+    assert pump(lambda: not win.bridge.running, 10)
+    win.start_run()   # run again: panel resets, then fills again
+    assert not rv.results.isVisible() and rv.console.isVisible()
+    assert pump(lambda: finished(win), 240)
+
+
+def test_no_files_keeps_console(win, tmp_path):
+    win.open_script(write(tmp_path, "hi.py", "print('Processed 3 items')\n"))
+    win.script.run_btn.click()
+    assert pump(lambda: finished(win), 240)
+    assert not win.runner.results.isVisible() and win.runner.console.isVisible()
+    assert "Processed 3 items" in win.runner.banner.text()

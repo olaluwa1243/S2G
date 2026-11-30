@@ -23,6 +23,7 @@ from .form import FormView
 from .run_view import RunView
 from .sandbox_panel import SandboxPanel
 from .. import sandbox as sb
+from ..runner import results as rs
 from .workers import EnvWorker, FetchWorker, RunBridge
 
 RISK = {"low": ("🟢 Low risk", "#1f6f3f"), "medium": ("🟡 Medium risk", "#7a5a12"),
@@ -476,11 +477,21 @@ class MainWindow(QMainWindow):
         self.bridge.waiting.connect(self.runner.set_waiting)
         self.bridge.finished.connect(self._finished)
         self.runner.set_phase("running")
+        # remember what the folders looked like, so the result (new/changed files) can be shown after
+        self._watch = rs.watch_dirs(self.run_project, self.plan.cwd, self.run_perms.write)
+        self._before = rs.snapshot(self._watch)
         self.bridge.start()
 
     def _finished(self, res) -> None:
         self.runner.flush_errors()
         notes = "<br><br>".join(getattr(self, "_pending_notes", []))
+        # the result, not just the output: files it made/changed + its own summary line
+        changed = rs.changes(getattr(self, "_before", {}), rs.snapshot(getattr(self, "_watch", [])))
+        self.runner.show_files(changed)
+        head = rs.headline((res.output or "") + "\n" + (res.errors or ""))
+        if head and (res.success or res.stopped_by_user):
+            line = f"📊 <b>{html.escape(head)}</b>"
+            notes = line + ("<br><br>" + notes if notes else "")
         details = res.errors
         if res.stopped_by_user:
             self.runner.show_result("stopped", f"⏹ Stopped after {res.seconds:.1f}s", notes, details)

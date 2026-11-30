@@ -177,6 +177,9 @@ def cmd_run(a: argparse.Namespace) -> int:
     run = ScriptRun(env.python, plan, on_output=on_output, on_waiting=on_waiting, timeout=a.timeout,
                     sandbox=perms, project=project)
     run_ref["r"] = run
+    from .runner import results as rs
+    watch = rs.watch_dirs(project, plan.cwd, perms.write)
+    before = rs.snapshot(watch)
     run.start()
     try:
         result = run.wait()
@@ -185,6 +188,17 @@ def cmd_run(a: argparse.Namespace) -> int:
         result = run.wait()
 
     print("─" * 60)
+    head = rs.headline(result.output + "\n" + result.errors)
+    changed = rs.changes(before, rs.snapshot(watch))
+    if head and (result.success or result.stopped_by_user):
+        print(f"📊 {head}")
+    if changed:
+        print("📄 Results:")
+        for c in changed[:15]:
+            tag = "log" if c.is_log else c.kind
+            print(f"   {tag:7} {c.path}  ({rs.human_size(c.size)})")
+        if len(changed) > 15:
+            print(f"   ...and {len(changed) - 15} more")
     if result.stopped_by_user:
         print(f"⏹️  Stopped after {result.seconds:.1f}s")
     elif result.success:

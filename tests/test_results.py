@@ -1,0 +1,56 @@
+"""Phase 6a: showing the result of a run, not just its output."""
+import json
+import time
+from pathlib import Path
+
+from s2gui.runner import results as rs
+
+
+def test_snapshot_and_changes(tmp_path):
+    (tmp_path / "keep.txt").write_text("same")
+    (tmp_path / "edit.csv").write_text("a,b\n")
+    (tmp_path / "__pycache__").mkdir()
+    before = rs.snapshot([tmp_path])
+    time.sleep(0.01)
+    (tmp_path / "edit.csv").write_text("a,b\n1,2\n")
+    (tmp_path / "found.txt").write_text("https://x.example/1\n")
+    (tmp_path / "tool.log").write_text("noise")
+    (tmp_path / "__pycache__" / "m.pyc").write_bytes(b"\0")
+    (tmp_path / ".s2g_run_tool.py").write_text("x")
+    ch = rs.changes(before, rs.snapshot([tmp_path]))
+    names = [c.name for c in ch]
+    assert set(names) == {"edit.csv", "found.txt", "tool.log"}
+    assert names[-1] == "tool.log" and ch[-1].is_log          # logs go last
+    kinds = {c.name: c.kind for c in ch}
+    assert kinds["found.txt"] == "new" and kinds["edit.csv"] == "changed"
+
+
+def test_headline_picks_the_summary_line():
+    log = ("2026-11-30 11:31:20,243 [MainThread  ] [INFO] Results: 0 URLs found for Google dork: x\n"
+           "2026-11-30 11:31:20,243 [MainThread  ] [INFO] Total URLs found for the 2 total dorks searched: 0\n"
+           "2026-11-30 11:31:20,243 [MainThread  ] [INFO] Completion timestamp: 2026-11-30T11:17:47\n")
+    assert rs.headline(log) == "Total URLs found for the 2 total dorks searched: 0"
+    assert rs.headline("[*] Search completed with 10 results\n") == "Search completed with 10 results"
+    assert rs.headline("Processed 12 images\nSleeping 3 seconds\n") == "Processed 12 images"
+    assert rs.headline("hello world\n") is None
+    assert rs.headline("Traceback: error found 3\n") is None
+
+
+def test_preview_text_json_and_binary(tmp_path):
+    t = tmp_path / "a.txt"
+    t.write_text("\n".join(f"line {i}" for i in range(100)))
+    p = rs.preview(str(t), max_lines=10)
+    assert p.startswith("line 0") and "90 more lines" in p
+    j = tmp_path / "r.json"
+    j.write_text(json.dumps({"dork": "x", "urls": ["https://a"]}))
+    assert '"urls": [' in rs.preview(str(j))
+    b = tmp_path / "pic.png"
+    b.write_bytes(b"\x89PNG\0\0")
+    assert rs.preview(str(b)) is None
+    assert rs.count_lines(str(t)) == 100
+
+
+def test_watch_dirs_skips_home(tmp_path):
+    dirs = rs.watch_dirs(tmp_path, tmp_path / "sub", [str(Path.home()), str(tmp_path / "out" / "f.txt")])
+    assert Path.home().resolve() not in dirs
+    assert tmp_path.resolve() in dirs

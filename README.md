@@ -2,7 +2,7 @@
 
 Run any Python tool without the terminal.
 
-**Status:** v0.5 ✅ Phase 5 done (sandbox). Next: Phase 6 (folder scan, AI crash translator, saved apps).
+**Status:** v0.6 ✅ Phase 5 done (sandbox), Phase 6 started (results view). Next: saved apps, folder scan, AI crash translator.
 
 ## Quick start
 
@@ -140,6 +140,17 @@ CLI: `s2g run tool.py --sandbox --allow-net --allow-read ~/Data --allow-write ~/
 
 Limits: raw sockets / ARP scans and anything needing root won't work sandboxed; turn the sandbox off for those if you trust the script.
 
+## Results, not just output (Phase 6a)
+
+The console shows what a script *prints*. What you usually want is what it *produced*. After every run S2G compares the project folder (and any folders the script may write to) before and after, then shows:
+
+- **📄 Files made or changed**, newest first, logs last, each with a line count and size. Open or Show in folder.
+- **A preview** of the selected file: text, CSV, pretty-printed JSON, with links clickable.
+- **📊 The headline**: the script's own summary line ("Total URLs found: 12", "Search completed with 10 results") in the result banner.
+- The log folds behind **Show log** when there are files to look at.
+
+Works for stopped runs too, so partial results aren't lost. The CLI prints the same headline and file list.
+
 ## Layout
 
 ```
@@ -151,7 +162,7 @@ s2gui/
   gui/             Phase 3: window, form builder, run screen, background workers, saved state
   intake/          Phase 4: link parsing, safe download + unpack, picking the script
   sandbox/         Phase 5: bubblewrap command, permissions, suggestions, 'what got blocked'
-tests/             105 tests (GUI ones drive the real window headlessly; intake ones use a fake
+tests/             114 tests (GUI ones drive the real window headlessly; intake ones use a fake
                    GitHub on localhost, so the suite never touches the internet)
 ```
 
@@ -169,4 +180,4 @@ tests/             105 tests (GUI ones drive the real window headlessly; intake 
 3. ~~Phase 3: Basic PySide6 GUI → v0~~ ✅
 4. ~~Phase 4: GitHub intake~~ ✅
 5. ~~Phase 5: Sandbox (bubblewrap + permissions)~~ ✅
-6. Phase 6: Folder scan, AI crash translator, saved apps
+6. Phase 6: ~~Results view~~ ✅, saved apps, folder scan, AI crash translator
