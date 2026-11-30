@@ -182,9 +182,14 @@ def watch_dirs(project: Path, cwd: Optional[Path], extra: Iterable[str] = ()) ->
     return out
 
 
-def missing_outputs(report, values: dict, cwd: Optional[Path]) -> list[tuple[str, str]]:
-    """Output files filled in the form that the run never created: [(label, path)]."""
+def missing_outputs(report, values: dict, cwd: Optional[Path],
+                    changed: Optional[list] = None) -> list[tuple[str, str]]:
+    """Output files filled in the form that this run never wrote: [(label, path)].
+    An old file from a previous run that wasn't touched counts as not written."""
     from ..analyzer.inputs import SAVE_WORDS
+    from .command import expand_home
+    values = expand_home(report, values)
+    touched = {os.path.realpath(c.path) for c in (changed or [])}
     out = []
     for f in report.inputs:
         v = values.get(f.name)
@@ -195,6 +200,24 @@ def missing_outputs(report, values: dict, cwd: Optional[Path]) -> list[tuple[str
         p = Path(v).expanduser()
         if not p.is_absolute() and cwd:
             p = Path(cwd) / p
-        if not p.exists():
+        if not p.exists() or (changed is not None and p.is_file()
+                              and os.path.realpath(p) not in touched):
             out.append((f.label, str(p)))
     return out
+
+
+_COMPLAINT = re.compile(
+    r"^(error\b|usage:|specify\b|please (provide|specify|enter|give|supply)|invalid\b|missing\b|"
+    r"could ?n[o']t\b|can ?n[o']t\b|cannot\b|no such\b|not found\b|failed\b|unable to\b|"
+    r"you must\b|must (provide|specify)\b)|\berror:", re.I)
+
+
+def complaint(output: str) -> Optional[str]:
+    """A script that exits 'successfully' after only printing an error (bad input, missing file).
+    Returns that line, or None."""
+    lines = [strip_ansi(x).strip() for x in output.replace("\r", "\n").splitlines()]
+    lines = [x for x in lines if x]
+    if not lines or len(lines) > 25:
+        return None  # long runs did real work; one error line among many isn't the story
+    last = _LOG_PREFIX.sub("", lines[-1]).strip()
+    return last[:160] if _COMPLAINT.search(last) else None

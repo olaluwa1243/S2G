@@ -488,7 +488,7 @@ class MainWindow(QMainWindow):
         # the result, not just the output: files it made/changed + its own summary line
         changed = rs.changes(getattr(self, "_before", {}), rs.snapshot(getattr(self, "_watch", [])))
         self.runner.show_files(changed)
-        missing = rs.missing_outputs(self.script.report, self.script.form.values(), self.plan.cwd) \
+        missing = rs.missing_outputs(self.script.report, self.script.form.values(), self.plan.cwd, changed) \
             if self.script.report and self.script.form else []
         if missing and not res.blocked:
             why = ("Some scripts only write their results when they finish, so stopping early "
@@ -511,6 +511,14 @@ class MainWindow(QMainWindow):
                 body += "<br><br>" + notes
             self.runner.show_result("warn", f"🛡️ Finished in {res.seconds:.1f}s, but the sandbox "
                                             "blocked its internet", body, details)
+        elif res.success and not any(not c.is_log for c in changed) and \
+                (gripe := rs.complaint((res.output or "") + "\n" + (res.errors or ""))):
+            body = (f"It exited normally, but its last words were:<br><code>{html.escape(gripe)}</code><br>"
+                    "Check the form (a path or value it didn't like?) and run again.")
+            if notes:
+                body += "<br><br>" + notes
+            self.runner.show_result("warn", f"⚠️ Finished in {res.seconds:.1f}s, but the script "
+                                            "reported a problem", body, details)
         elif res.success:
             self.runner.show_result("good", f"✅ Finished in {res.seconds:.1f}s", notes, details)
         elif res.blocked is not None:

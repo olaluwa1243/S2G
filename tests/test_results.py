@@ -54,3 +54,34 @@ def test_watch_dirs_skips_home(tmp_path):
     dirs = rs.watch_dirs(tmp_path, tmp_path / "sub", [str(Path.home()), str(tmp_path / "out" / "f.txt")])
     assert Path.home().resolve() not in dirs
     assert tmp_path.resolve() in dirs
+
+
+def test_complaint_detection():
+    assert rs.complaint("Specify a valid file containing Google dorks with -g\n")
+    assert rs.complaint("x.py: error: the following arguments are required: -g\n")
+    assert rs.complaint("Processed 3 items\n") is None
+    assert rs.complaint("ok\n" * 30 + "error: x\n") is None   # long run: real work happened
+
+
+def test_tilde_paths_expanded_in_plan(tmp_path):
+    from s2gui.analyzer import analyze_source
+    from s2gui.runner import build_plan
+    r = analyze_source(
+        "import argparse\np = argparse.ArgumentParser()\n"
+        "p.add_argument('-g', '--dorks-file', type=argparse.FileType('r'))\n"
+        "p.add_argument('--note')\na = p.parse_args()\n", str(tmp_path / "t.py"))
+    plan = build_plan(r, {"dorks_file": "~/d.txt", "note": "~/x and ~y"})
+    home = str(Path.home())
+    assert f"{home}/d.txt" in plan.args
+    assert "~/x and ~y" not in plan.args or plan.args[plan.args.index("--note") + 1].startswith(home)
+
+
+def test_untouched_old_output_counts_as_missing(tmp_path):
+    from s2gui.analyzer import analyze_source
+    r = analyze_source("import argparse\np = argparse.ArgumentParser()\np.add_argument('--output-file')\n"
+                       "p.parse_args()\n", str(tmp_path / "t.py"))
+    old = tmp_path / "out.txt"
+    old.write_text("from last time")
+    assert rs.missing_outputs(r, {"output_file": str(old)}, tmp_path, changed=[])
+    assert not rs.missing_outputs(r, {"output_file": str(old)}, tmp_path,
+                                  changed=[rs.Change(str(old), "changed", 3)])

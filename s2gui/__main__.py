@@ -192,7 +192,10 @@ def cmd_run(a: argparse.Namespace) -> int:
     changed = rs.changes(before, rs.snapshot(watch))
     if head and (result.success or result.stopped_by_user):
         print(f"📊 {head}")
-    for lbl, pth in rs.missing_outputs(report, values, plan.cwd):
+    gripe = rs.complaint(result.output + "\n" + result.errors) if result.success else None
+    if gripe and not any(not c.is_log for c in changed):
+        print(f"⚠️  It exited normally, but reported a problem: {gripe}")
+    for lbl, pth in rs.missing_outputs(report, values, plan.cwd, changed):
         print(f"⚠️  {pth} ({lbl}) wasn't created")
     if changed:
         print("📄 Results:")

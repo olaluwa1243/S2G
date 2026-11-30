@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ast
 import re
+import os
 import shlex
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -94,9 +95,31 @@ def _as_list(v: Any) -> list[str]:
     return [str(v)]
 
 
+def _tilde(v: Any) -> Any:
+    if isinstance(v, str) and (v == "~" or v.startswith("~/")):
+        return os.path.expanduser(v)
+    if isinstance(v, (list, tuple)):
+        return [_tilde(x) for x in v]
+    return v
+
+
+def expand_home(report: Report, values: dict[str, Any]) -> dict[str, Any]:
+    """'~/x' typed into a form means your home folder, like in a terminal. Scripts never see the ~
+    expanded on their own (no shell runs in between), so we do it here."""
+    out = dict(values)
+    for f in report.inputs:
+        v = out.get(f.name)
+        if f.widget in ("file", "folder") or (isinstance(v, str) and v.startswith("~/")):
+            if isinstance(v, str) and f.multiple and " " in v.strip():
+                v = shlex.split(v)
+            out[f.name] = _tilde(v)
+    return out
+
+
 def build_plan(report: Report, values: dict[str, Any], workdir: Optional[Path] = None) -> Plan:
     """values: {field.name: value}. Missing optional fields fall back to the script's defaults."""
     script = Path(report.script).resolve()
+    values = expand_home(report, values)
     missing = [f for f in report.inputs
                if f.required and f.source != "input()" and _coerce(f, values.get(f.name)) is None
                and f.default is None]

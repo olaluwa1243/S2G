@@ -469,3 +469,34 @@ def test_missing_output_file_is_flagged(win, tmp_path):
     assert pump(lambda: finished(win), 240)
     assert "wasn't created" in win.runner.banner.text()
     shot(win, "31_missing_output")
+
+
+def test_exit_zero_with_error_line_is_not_green(win, tmp_path, monkeypatch):
+    p = write(tmp_path, "picky.py", """
+        import argparse, os, sys
+        ap = argparse.ArgumentParser()
+        ap.add_argument("-g", "--dorks-file")
+        a = ap.parse_args()
+        if not a.dorks_file or not os.path.isfile(a.dorks_file):
+            print("Specify a valid file containing Google dorks with -g")
+            sys.exit(0)
+        print("read", open(a.dorks_file).read().strip())
+    """)
+    fake_home = tmp_path / "home_dir"
+    fake_home.mkdir()
+    monkeypatch.setenv("HOME", str(fake_home))   # don't touch the real home folder
+    (fake_home / ".s2g-test-dorks.txt").write_text("site:x.example")
+    if True:
+        win.open_script(p)
+        win.script.form.editors["dorks_file"].set_value("/nope/missing.txt")
+        win.script.run_btn.click()
+        assert pump(lambda: finished(win), 240)
+        assert "reported a problem" in win.runner.banner.text()
+        shot(win, "32_complaint")
+        # ~ is expanded like in a terminal
+        assert pump(lambda: not win.bridge.running, 10)
+        win.script.form.editors["dorks_file"].set_value("~/.s2g-test-dorks.txt")
+        win.start_run()
+        assert pump(lambda: finished(win), 240)
+        assert "Finished in" in win.runner.banner.text() and "problem" not in win.runner.banner.text()
+        assert "read site:x.example" in win.runner.console.toPlainText()
