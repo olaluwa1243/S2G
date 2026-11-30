@@ -88,3 +88,21 @@ def test_pins_in_the_same_millisecond_get_different_ids(tmp_path, monkeypatch):
     monkeypatch.setattr(store.time, "time", lambda: 1000.0)
     ids = {store.add_app(f"/x/{i}.py", f"t{i}", "🧩", {}, None)["id"] for i in range(3)}
     assert len(ids) == 3
+
+
+def test_downloaded_repos_use_the_repo_name_and_entry(tmp_path):
+    import json
+    d = tmp_path / "opsdisk__pagodo__default"
+    d.mkdir()
+    (d / ".s2g-origin.json").write_text(json.dumps({"url": "https://github.com/opsdisk/pagodo",
+                                                     "kind": "repo", "title": "opsdisk/pagodo"}))
+    code = ("import argparse\nap = argparse.ArgumentParser()\nap.add_argument('-g')\n"
+            "if __name__ == '__main__':\n    ap.parse_args()\n")
+    (d / "ghdb_scraper.py").write_text(code)
+    (d / "pagodo.py").write_text(code)
+    (tmp_path / "me__other__v2").mkdir()
+    (tmp_path / "me__other__v2" / "requirements.txt").write_text("")
+    (tmp_path / "me__other__v2" / "go.py").write_text(code)
+    by = {t.name: t for t in scan_folder(tmp_path).tools}
+    assert by["pagodo"].path.name == "pagodo.py"
+    assert "other" in by

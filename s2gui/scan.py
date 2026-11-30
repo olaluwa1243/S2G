@@ -7,6 +7,7 @@ A folder like ~/tools usually holds two kinds of things:
 """
 from __future__ import annotations
 
+import json
 import os
 import time
 from dataclasses import dataclass, field
@@ -76,6 +77,19 @@ def is_project(d: Path) -> bool:
     return any((d / m).exists() for m in PROJECT_MARKERS)
 
 
+def _project_name(d: Path) -> str:
+    """A downloaded repo's folder is 'owner__repo__ref'; its name is the repo's."""
+    try:
+        info = json.loads((d / ORIGIN_FILE).read_text())
+        repo = str(info.get("title") or "").split("/")[-1].split("@")[0].split(" ")[0]
+        if repo:
+            return repo
+    except (OSError, ValueError):
+        pass
+    parts = d.name.split("__")
+    return parts[1] if len(parts) == 3 and parts[1] else d.name
+
+
 def _is_venv(d: Path) -> bool:
     return (d / "pyvenv.cfg").exists() or (d / "bin" / "activate").exists()
 
@@ -95,10 +109,11 @@ def scan_folder(root: Path | str, log: Callable[[str], None] = lambda s: None,
     truncated = False
 
     def add_project(d: Path) -> None:
-        entries = find_entries(d, d.name)
+        name = _project_name(d)
+        entries = find_entries(d, name)
         if entries and entries[0].score > 0:
             best = entries[0]
-            tools.append(Tool(best.path, d.name, best.score, best.reasons, project=d,
+            tools.append(Tool(best.path, name, best.score, best.reasons, project=d,
                               others=[e for e in entries[1:6] if e.score > 0]))
 
     if is_project(root):

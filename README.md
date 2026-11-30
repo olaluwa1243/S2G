@@ -209,7 +209,7 @@ s2gui/
   gui/             Phase 3: window, form builder, run screen, background workers, saved state
   intake/          Phase 4: link parsing, safe download + unpack, picking the script
   sandbox/         Phase 5: bubblewrap command, permissions, suggestions, 'what got blocked'
-tests/             143 tests (GUI ones drive the real window headlessly; intake ones use a fake
+tests/             144 tests (GUI ones drive the real window headlessly; intake ones use a fake
                    GitHub on localhost, so the suite never touches the internet)
 ```
 

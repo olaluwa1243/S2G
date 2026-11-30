@@ -1,2 +1,2 @@
 """S2G (Script to GUI): run any Python tool without the terminal."""
-__version__ = "0.8.0"
+__version__ = "0.8.1"
