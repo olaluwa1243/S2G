@@ -22,9 +22,10 @@ S = Path(__file__).parent / "samples"
 SHOTS = os.environ.get("S2G_SHOTS")
 
 
-@pytest.fixture(scope="module")
-def app():
-    return QApplication.instance() or QApplication([])
+@pytest.fixture
+def app(qapp):
+    """One QApplication for the whole test run (see conftest.qapp)."""
+    return qapp
 
 
 @pytest.fixture

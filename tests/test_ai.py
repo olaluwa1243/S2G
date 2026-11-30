@@ -160,3 +160,42 @@ def test_command_preview_hides_passwords(tmp_path):
     plan = build_plan(analyze(str(p)), {"password": "hunter22", "count": 3})
     assert "hunter22" not in plan.preview and "••••" in plan.preview
     assert "hunter22" in plan.args  # the script still gets the real value
+
+
+def test_ctrl_c_at_key_prompt_is_quiet(monkeypatch, tmp_path, capsys):
+    """v0.9.1: pressing Ctrl+C at the hidden key prompt cancels cleanly, no traceback, nothing saved."""
+    import argparse
+    import getpass
+
+    from s2gui import ai
+    from s2gui.__main__ import cmd_ai
+
+    monkeypatch.setenv("S2G_HOME", str(tmp_path / "home"))
+    for env in ai.KEY_ENV.values():
+        monkeypatch.delenv(env, raising=False)
+
+    def boom(*a, **k):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(getpass, "getpass", boom)
+    a = argparse.Namespace(action="setup", provider="openai", key=None, model=None, url=None)
+    assert cmd_ai(a) == 2
+    assert "Cancelled" in capsys.readouterr().out
+    assert not ai.load().provider
+
+
+def test_ctrl_c_at_provider_menu_is_quiet(monkeypatch, tmp_path, capsys):
+    import argparse
+    import builtins
+
+    from s2gui.__main__ import cmd_ai
+
+    monkeypatch.setenv("S2G_HOME", str(tmp_path / "home"))
+
+    def boom(*a, **k):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(builtins, "input", boom)
+    a = argparse.Namespace(action="setup", provider=None, key=None, model=None, url=None)
+    assert cmd_ai(a) == 2
+    assert "Cancelled" in capsys.readouterr().out

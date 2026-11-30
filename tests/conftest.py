@@ -1,11 +1,14 @@
 """Shared fixtures: a fake GitHub served from localhost, so tests never touch the internet."""
 import http.server
+import os
 import io
 import json
 import tarfile
 import threading
 
 import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from s2gui import intake
 
@@ -102,3 +105,25 @@ def gh(monkeypatch, tmp_path):
     srv.shutdown()
 
 
+
+
+@pytest.fixture(scope="session")
+def qapp():
+    """A single QApplication shared by every GUI test, shut down cleanly at the end.
+
+    Letting Python's garbage collector destroy Qt objects at interpreter exit is what
+    caused the random segfault after "156 passed" (worst on Python 3.14), so we close
+    every window, flush pending events and shut Qt down ourselves while Python is
+    still fully alive.
+    """
+    QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    yield app
+    for w in QtWidgets.QApplication.topLevelWidgets():
+        w.close()
+        w.deleteLater()
+    app.processEvents()
+    app.sendPostedEvents(None, 0)  # 0 == QEvent.DeferredDelete
+    app.processEvents()
+    if hasattr(app, "shutdown"):  # PySide6 >= 6.5: deterministic teardown
+        app.shutdown()

@@ -201,8 +201,8 @@ def cmd_ai(a: argparse.Namespace) -> int:
                 print(f"  {i}. {ai.PROVIDERS[n][0]}")
             try:
                 provider = names[int(input("Which one? [1] ").strip() or "1") - 1]
-            except (ValueError, IndexError, EOFError):
-                print("Cancelled.")
+            except (ValueError, IndexError, EOFError, KeyboardInterrupt):
+                print("\nCancelled.")
                 return 2
         if provider not in ai.PROVIDERS:
             print(f"❌ Pick one of: {', '.join(ai.PROVIDERS)}")
@@ -215,7 +215,11 @@ def cmd_ai(a: argparse.Namespace) -> int:
                 print(f"Using {ai.KEY_ENV[provider]} from your environment (not saved to disk).")
             else:
                 import getpass
-                key = getpass.getpass(f"{label} API key (hidden while you type): ").strip()
+                try:
+                    key = getpass.getpass(f"{label} API key (hidden while you type): ").strip()
+                except (EOFError, KeyboardInterrupt):
+                    print("\nCancelled: nothing was saved.")
+                    return 2
                 if not key:
                     print("Cancelled: no key.")
                     return 2
@@ -497,7 +501,7 @@ def cmd_run(a: argparse.Namespace) -> int:
     return result.exit_code
 
 
-def main() -> None:
+def _main() -> None:
     p = argparse.ArgumentParser(prog="s2g", description="S2G: run any Python tool without the terminal")
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -595,6 +599,15 @@ def main() -> None:
             print(e)
     elif a.cmd == "run":
         sys.exit(cmd_run(a))
+
+
+def main() -> None:
+    """Entry point. Ctrl+C anywhere exits quietly instead of dumping a traceback."""
+    try:
+        _main()
+    except KeyboardInterrupt:
+        print("\nCancelled.", file=sys.stderr)
+        sys.exit(130)
 
 
 if __name__ == "__main__":
