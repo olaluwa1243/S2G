@@ -316,8 +316,9 @@ def safe_extract(data: bytes, dest: Path, sub: str = "") -> tuple[int, int]:
 
 
 # ---------------------------------------------------------------- choosing the script
-def find_entries(root: Path, repo_name: str = "", hint: str = "", limit: int = 3000) -> list[Entry]:
-    """Every .py file that looks runnable, best guess first."""
+def find_entries(root: Path, repo_name: str = "", hint: str = "", limit: int = 3000,
+                 recursive: bool = True) -> list[Entry]:
+    """Every .py file that looks runnable, best guess first. recursive=False: only root's own files."""
     readme = ""
     for name in ("README.md", "README.rst", "README.txt", "README", "readme.md"):
         p = root / name
@@ -329,7 +330,7 @@ def find_entries(root: Path, repo_name: str = "", hint: str = "", limit: int = 3
 
     out: list[Entry] = []
     seen = 0
-    for p in sorted(root.rglob("*.py")):
+    for p in sorted(root.rglob("*.py") if recursive else root.glob("*.py")):
         rel = p.relative_to(root)
         dirs = rel.parts[:-1]
         if any(d in SKIP_DIRS or d.startswith(".") for d in dirs):
@@ -355,7 +356,7 @@ def find_entries(root: Path, repo_name: str = "", hint: str = "", limit: int = 3
         if re.search(r"""if\s+__name__\s*==\s*['"]__main__['"]""", text):
             score += 5
             why.append("has a main block")
-        if re.search(r"\b(argparse|click|typer|fire)\b|sys\.argv|\binput\(", text):
+        if re.search(r"\b(argparse|click|typer|fire)\b|sys\.argv|\b(raw_)?input\(", text):
             score += 3
             why.append("takes input")
         stem = p.stem.lower()
@@ -412,7 +413,7 @@ def find_entries(root: Path, repo_name: str = "", hint: str = "", limit: int = 3
         if score > 0 or (hint and str(rel) == hint):
             out.append(Entry(p, score, why))
 
-    if not out:  # nothing looked runnable: offer every top-level file
+    if not out and recursive:  # nothing looked runnable: offer every top-level file
         out = [Entry(p, 0, []) for p in sorted(root.glob("*.py")) if p.name not in SKIP_FILES]
     out.sort(key=lambda e: (-e.score, len(e.path.parts), e.path.name))
     return out

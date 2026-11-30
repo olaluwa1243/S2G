@@ -7,6 +7,7 @@
     s2g envs                                    # list cached environments
     s2g pin script.py --name tool --set x=1     # save as an app, then: s2g run @tool
     s2g apps / s2g unpin tool
+    s2g scan ~/tools [--pin-all]                # find every runnable tool in a folder
 
 Anywhere a script goes, a GitHub link works too (repo, file, gist, or owner/repo).
 """
@@ -149,6 +150,56 @@ def cmd_pin(a: argparse.Namespace) -> int:
     print("   sandbox: " + ("on" + (", internet allowed" if perms.network else ", no internet")
                             if perms.enabled else "off"))
     print(f'\nRun it with:  s2g run @"{app["name"]}"')
+    return 0
+
+
+def cmd_scan(a: argparse.Namespace) -> int:
+    from .gui import store
+    from .gui.apps import guess_icon
+    from .scan import scan_folder, short_problem, summary
+    from . import sandbox as sb
+    from .intake import origin_of
+    root = Path(a.folder).expanduser()
+    if not root.is_dir():
+        print(f"❌ {a.folder} isn't a folder")
+        return 2
+    print(f"🔍 Scanning {root} (reading code only, nothing runs)…")
+    res = scan_folder(root)
+    pinned = {x["script"] for x in store.apps()}
+    if not res.tools:
+        print(f"No runnable Python tools found ({res.files_seen} .py files looked at).")
+        return 0
+    ready = [t for t in res.tools if t.ready]
+    print(f"\nFound {len(res.tools)} tool(s), {len(ready)} ready to run "
+          f"({res.files_seen} .py files, {res.seconds:.1f}s)" + (" (stopped early, big folder)" if res.truncated else ""))
+    shown = res.tools if a.all else res.tools[:40]
+    w = max(len(t.name) for t in shown)
+    for i, t in enumerate(shown, 1):
+        mark = "📌" if str(t.path) in pinned else ("  " if t.ready else "⛔")
+        risk = BADGE[t.report.risk_level] if t.report else ""
+        print(f" {i:>3}. {mark} {t.name:<{w}}  {risk}  {summary(t)}")
+        print(f"        {t.where(res.root)}")
+        if not t.ready:
+            print(f"        can't run: {short_problem(t, 100)}")
+    if len(res.tools) > len(shown):
+        print(f"   …and {len(res.tools) - len(shown)} more (add --all)")
+
+    if a.pin_all:
+        names = {x["name"].lower() for x in store.apps()}
+        n = 0
+        for t in ready:
+            if str(t.path) in pinned:
+                continue
+            name, k = t.name, 2
+            while name.lower() in names:
+                name, k = f"{t.name} {k}", k + 1
+            perms = sb.default_permissions(t.report, downloaded=bool(origin_of(t.path)))
+            store.add_app(str(t.path), name, guess_icon(t.report, name), {}, perms.to_dict())
+            names.add(name.lower())
+            n += 1
+        print(f"\n📌 Pinned {n} new app(s). See them with: s2g apps" if n else "\nEverything ready is already pinned.")
+    else:
+        print(f"\nPin one:  s2g pin PATH --name NAME      Pin every ready one:  s2g scan {a.folder} --pin-all")
     return 0
 
 
@@ -396,6 +447,11 @@ def main() -> None:
     psb.add_argument("--no-sandbox", dest="sandbox", action="store_false")
     pp.add_argument("--allow-net", action="store_true", help="let it use the internet inside the sandbox")
 
+    ps = sub.add_parser("scan", help="find every runnable tool in a folder (runs nothing)")
+    ps.add_argument("folder")
+    ps.add_argument("--pin-all", action="store_true", help="pin every tool that's ready to run")
+    ps.add_argument("--all", action="store_true", help="list everything, not just the first 40")
+
     pu = sub.add_parser("unpin", help="remove a saved app")
     pu.add_argument("name")
 
@@ -408,6 +464,8 @@ def main() -> None:
         sys.exit(cmd_apps(a))
     elif a.cmd == "pin":
         sys.exit(cmd_pin(a))
+    elif a.cmd == "scan":
+        sys.exit(cmd_scan(a))
     elif a.cmd == "unpin":
         sys.exit(cmd_unpin(a))
     elif a.cmd == "gui":

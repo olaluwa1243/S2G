@@ -36,10 +36,11 @@ SEV_ICON = {"low": "🟢", "medium": "🟡", "high": "🔴", "critical": "⛔",
 
 # ====================================================================== home
 class HomePage(QWidget):
-    def __init__(self, open_cb, fetch_cb=None, parent=None):
+    def __init__(self, open_cb, fetch_cb=None, parent=None, scan_cb=None):
         super().__init__(parent)
         self.open_cb = open_cb
         self.fetch_cb = fetch_cb
+        self.scan_cb = scan_cb
         lay = QVBoxLayout(self)
         lay.setContentsMargins(40, 30, 40, 30)
 
@@ -57,9 +58,19 @@ class HomePage(QWidget):
         self.open_btn.clicked.connect(self._pick)
         lay.addWidget(self.open_btn)
 
-        drop = QLabel("…or drag a .py file anywhere onto this window")
+        drop_row = QHBoxLayout()
+        drop = QLabel("…or drag a .py file or a folder anywhere onto this window, or")
         drop.setStyleSheet("color: gray; padding: 8px;")
-        lay.addWidget(drop, alignment=Qt.AlignmentFlag.AlignHCenter)
+        self.scan_btn = QPushButton("📁 Scan a folder for tools…")
+        self.scan_btn.setFlat(True)
+        self.scan_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.scan_btn.setStyleSheet("color: #3fb950; padding: 8px;")
+        self.scan_btn.clicked.connect(self._pick_folder)
+        drop_row.addStretch(1)
+        drop_row.addWidget(drop)
+        drop_row.addWidget(self.scan_btn)
+        drop_row.addStretch(1)
+        lay.addLayout(drop_row)
 
         link_row = QHBoxLayout()
         self.link = QLineEdit()
@@ -129,6 +140,11 @@ class HomePage(QWidget):
             self.fetch_status.setText(status)
         self.fetch_status.setStyleSheet(
             f"color: {'#f85149' if error else 'gray'}; font-size: 12px; padding: 4px;")
+
+    def _pick_folder(self) -> None:
+        d = QFileDialog.getExistingDirectory(self, "Scan which folder?", str(Path.home()))
+        if d and self.scan_cb:
+            self.scan_cb(d)
 
     def _pick(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, "Open a Python script", str(Path.home()),
@@ -323,7 +339,7 @@ class MainWindow(QMainWindow):
 
         self.stack = QStackedWidget()
         self.setCentralWidget(self.stack)
-        self.home = HomePage(self.open_script, self.fetch_link)
+        self.home = HomePage(self.open_script, self.fetch_link, scan_cb=self.scan_folder)
         self.home.cancel_btn.clicked.connect(self.cancel_fetch)
         self.fetcher: Optional[FetchWorker] = None
         self.script = ScriptPage()
@@ -355,6 +371,16 @@ class MainWindow(QMainWindow):
     def go_home(self) -> None:
         self.home.refresh()
         self.stack.setCurrentWidget(self.home)
+
+    def scan_folder(self, folder: str) -> "ScanDialog":
+        from .scan_dialog import ScanDialog
+        d = ScanDialog(folder, self)
+        d.open_script.connect(self.open_script)
+        d.pinned.connect(lambda n: (self.home.refresh(),
+                                    self.statusBar().showMessage(f"📌 Pinned {n} app(s) to Home", 4000)))
+        self.scan_dialog = d
+        d.open()
+        return d
 
     def open_script(self, path: str) -> None:
         path = str(Path(path).expanduser().resolve())
@@ -466,7 +492,11 @@ class MainWindow(QMainWindow):
     def dropEvent(self, ev):
         for url in ev.mimeData().urls():
             if url.isLocalFile():
-                self.open_script(url.toLocalFile())
+                f = url.toLocalFile()
+                if Path(f).is_dir():
+                    self.scan_folder(f)  # a dropped folder: find the tools in it
+                else:
+                    self.open_script(f)
                 break
             if url.scheme() in ("http", "https"):  # a link dragged from the browser
                 self.stack.setCurrentWidget(self.home)

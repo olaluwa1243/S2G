@@ -613,3 +613,32 @@ def test_icon_and_name_suggestions(tmp_path):
     assert apps_mod.suggest_name("/x/dnsrecon/__main__.py", {"title": "darkoperator/dnsrecon"}) == "dnsrecon"
     assert apps_mod.suggest_name("/x/tools/image_resizer.py", None) == "Image resizer"
     assert apps_mod.suggest_name("/x/sleuth/__main__.py", None) == "Sleuth"
+
+
+def test_scan_folder_dialog_pins_checked(win, tmp_path):
+    import shutil
+    from PySide6.QtCore import Qt
+    from s2gui.gui import store
+    d = tmp_path / "tools"
+    d.mkdir()
+    samples = Path(__file__).parent / "samples"
+    for n in ("clean_argparse.py", "python2_script.py", "mutex_modes.py"):
+        shutil.copy(samples / n, d)
+    dlg = win.scan_folder(str(d))
+    assert pump(lambda: dlg.result is not None, 30)
+    assert dlg.tree.topLevelItemCount() == 3
+    assert not dlg.pin_btn.isEnabled()
+    last = dlg.tree.topLevelItem(2)
+    assert "python2_script" in last.text(0) and "⛔" in last.text(2)
+    assert not (last.flags() & Qt.ItemFlag.ItemIsUserCheckable)
+    dlg.select_ready()
+    assert dlg.pin_btn.text() == "📌 Pin 2 selected"
+    shot(dlg, "50_scan_dialog")
+    assert dlg.pin_checked() == 2
+    assert sorted(a["name"] for a in store.apps()) == ["clean_argparse", "mutex_modes"]
+    assert pump(lambda: len(win.home.apps.tiles) == 2, 5), (list(win.home.apps.tiles), store.apps())
+    assert "📌" in dlg.tree.topLevelItem(0).text(0)  # now marked as pinned, no checkbox
+    dlg.tree.setCurrentItem(dlg.tree.topLevelItem(0))
+    dlg.open_btn.click()
+    assert pump(lambda: win.script.report is not None, 10)
+    shot(win, "51_after_scan_open")

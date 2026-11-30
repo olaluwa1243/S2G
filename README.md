@@ -2,7 +2,7 @@
 
 Run any Python tool without the terminal.
 
-**Status:** v0.7 ✅ Phase 5 done (sandbox), Phase 6 in progress (results view and saved apps done). Next: folder scan, AI crash translator.
+**Status:** v0.8 ✅ Phase 5 done (sandbox), Phase 6 in progress (results view, saved apps and folder scan done). Next: AI crash translator.
 
 ## Quick start
 
@@ -165,6 +165,24 @@ From the terminal, relative paths like `--set json=out.json` save to the folder 
 from. GitHub links downloaded in the last 7 days are reused; add `--fresh` to download again.
 
 
+## Folder scan
+
+Got a folder full of tools? Point S2G at it and it lists every runnable one. It only reads the
+code, nothing runs.
+
+- In the window: **📁 Scan a folder for tools…** on Home, or drop a folder onto the window.
+  Tick the ones you want and hit **📌 Pin selected**, or double-click one to open it.
+- In the terminal:
+
+```bash
+s2g scan ~/tools              # list them: risk, interface, inputs, and why any can't run
+s2g scan ~/tools --pin-all    # pin every one that's ready to run
+```
+
+A cloned repo (anything with `pyproject.toml`, `requirements.txt`, `.git`...) counts as one tool,
+its best entry script. Loose scripts count when they have a main block or take input.
+Virtual environments, hidden folders, tests and examples are skipped.
+
 ## Wrapper scripts
 
 Many tools ship an entry file that only starts the real code (`from tool import __main__; __main__.main()`), with the options in another file (`tool/cli.py`). S2G follows the project's own imports to find those options, so the form shows them while S2G still runs the entry file. The entry picker also prefers the project's real command (from `[project.scripts]` and the README) over developer helpers like `tools/generate_manpage.py`, and every script can import the project's own packages, even from a subfolder.
@@ -191,7 +209,7 @@ s2gui/
   gui/             Phase 3: window, form builder, run screen, background workers, saved state
   intake/          Phase 4: link parsing, safe download + unpack, picking the script
   sandbox/         Phase 5: bubblewrap command, permissions, suggestions, 'what got blocked'
-tests/             137 tests (GUI ones drive the real window headlessly; intake ones use a fake
+tests/             143 tests (GUI ones drive the real window headlessly; intake ones use a fake
                    GitHub on localhost, so the suite never touches the internet)
 ```
 
@@ -209,4 +227,4 @@ tests/             137 tests (GUI ones drive the real window headlessly; intake 
 3. ~~Phase 3: Basic PySide6 GUI → v0~~ ✅
 4. ~~Phase 4: GitHub intake~~ ✅
 5. ~~Phase 5: Sandbox (bubblewrap + permissions)~~ ✅
-6. Phase 6: ~~Results view~~ ✅, ~~saved apps~~ ✅, folder scan, AI crash translator
+6. Phase 6: ~~Results view~~ ✅, ~~saved apps~~ ✅, ~~folder scan~~ ✅, AI crash translator

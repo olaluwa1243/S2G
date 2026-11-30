@@ -84,3 +84,22 @@ class RunBridge(QObject):
     @property
     def running(self) -> bool:
         return self.run.running
+
+
+class ScanWorker(QThread):
+    """Finds the tools in a folder in the background. Reads code only."""
+    log = Signal(str)
+    done = Signal(object)      # scan.ScanResult
+    error = Signal(str)
+
+    def __init__(self, folder: str, parent=None):
+        super().__init__(parent)
+        self.folder = folder
+        self.cancel = threading.Event()
+
+    def run(self) -> None:
+        from ..scan import scan_folder
+        try:
+            self.done.emit(scan_folder(self.folder, log=self.log.emit, cancel=self.cancel))
+        except Exception as e:
+            self.error.emit(f"{type(e).__name__}: {e}")

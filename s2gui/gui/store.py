@@ -91,7 +91,11 @@ def apps_for(script: str) -> list[dict]:
 def add_app(script: str, name: str, icon: str, values: dict, perms: Optional[dict],
             trusted: bool = False, secret_fields: set = frozenset()) -> dict:
     st = _load()
-    a = {"id": f"app{int(time.time() * 1000):x}", "name": name.strip() or Path(script).stem,
+    taken = {x.get("id") for x in st.get("apps", [])}
+    n = int(time.time() * 1000)
+    while f"app{n:x}" in taken:  # two pins in the same millisecond (pin all) need different ids
+        n += 1
+    a = {"id": f"app{n:x}", "name": name.strip() or Path(script).stem,
          "icon": icon or "🧩", "script": script,
          "values": {k: v for k, v in values.items() if k not in secret_fields and v not in (None, "")},
          "perms": perms, "trusted": trusted, "created": time.time(),
