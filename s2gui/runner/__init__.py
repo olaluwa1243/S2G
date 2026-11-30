@@ -1,0 +1,226 @@
+"""S2G runner: runs a script in its environment with live output.
+
+    from s2gui.runner import ScriptRun, build_plan
+    plan = build_plan(report, {"width": 800, "input_folder": "~/pics"})
+    run = ScriptRun(env.python, plan, on_output=print, on_waiting=lambda: ...)
+    run.start()
+    run.send_input("hello")   # answer a prompt from the UI
+    run.stop()                # the stop button
+    result = run.wait()       # exit code, duration, crash explanation
+"""
+from __future__ import annotations
+
+import os
+import signal
+import subprocess
+import threading
+import time
+from dataclasses import dataclass
+from typing import Callable, Optional
+
+from .command import MissingValueError, Plan, build_plan, patch_constants
+from .crash import Crash, parse_traceback
+
+__all__ = ["ScriptRun", "RunResult", "Plan", "build_plan", "patch_constants",
+           "MissingValueError", "Crash"]
+
+# read() syscall numbers by CPU, to detect "waiting on stdin" via /proc
+_READ_SYSCALLS = {"x86_64": {0, 19}, "aarch64": {63, 65}, "arm64": {63, 65}, "i686": {3, 145}}
+
+
+def blocked_on_stdin(pid: int) -> Optional[bool]:
+    """True if the process is sitting in read(0, ...). None if we can't tell (non-Linux)."""
+    try:
+        with open(f"/proc/{pid}/syscall") as f:
+            parts = f.read().split()
+    except OSError:
+        return None
+    if not parts or parts[0] in ("running", "-1"):
+        return False
+    nums = _READ_SYSCALLS.get(os.uname().machine)
+    if nums is None:
+        return None
+    try:
+        return int(parts[0]) in nums and int(parts[1], 16) == 0
+    except (ValueError, IndexError):
+        return None
+
+
+# how long output must be quiet (with no trailing newline) before we decide it's a prompt
+PROMPT_IDLE_SECONDS = 0.35
+
+
+@dataclass
+class RunResult:
+    exit_code: int
+    seconds: float
+    stopped_by_user: bool
+    crash: Optional[Crash]
+    output: str
+
+    @property
+    def success(self) -> bool:
+        return self.exit_code == 0
+
+
+class ScriptRun:
+    def __init__(self, python: str, plan: Plan,
+                 on_output: Callable[[str, str], None] = lambda text, stream: None,
+                 on_waiting: Callable[[str], None] = lambda prompt: None,
+                 env: Optional[dict] = None, timeout: Optional[float] = None):
+        """
+        on_output(text, stream): stream is "out", "err" or "s2g" (our own notes, like echoed answers)
+        on_waiting(prompt): the script is waiting for typed input and we have no pre-filled answer left
+        """
+        self.python = python
+        self.plan = plan
+        self.on_output = on_output
+        self.on_waiting = on_waiting
+        self.timeout = timeout
+        self.extra_env = env or {}
+        self.proc: Optional[subprocess.Popen] = None
+        self._answers = list(plan.answers)
+        self._buf_out: list[str] = []
+        self._buf_err: list[str] = []
+        self._lock = threading.Lock()
+        self._last_out_time = 0.0
+        self._tail = ""               # output since the last newline (a possible prompt)
+        self._prompt_handled = False
+        self._stopped = False
+        self._t0 = 0.0
+        self._threads: list[threading.Thread] = []
+        self.waiting_for_input = False
+
+    # ------------------------------------------------------------ lifecycle
+    def start(self) -> None:
+        env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8",
+               "PYTHONPATH": str(self.plan.cwd), **self.extra_env}
+        env.pop("VIRTUAL_ENV", None)  # don't leak S2G's own venv into the script
+        self._t0 = time.time()
+        self.proc = subprocess.Popen(
+            [self.python, "-u", str(self.plan.script), *self.plan.args],
+            cwd=str(self.plan.cwd), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, env=env, start_new_session=True,  # own process group -> clean stop
+        )
+        for fd, stream in ((self.proc.stdout, "out"), (self.proc.stderr, "err")):
+            t = threading.Thread(target=self._reader, args=(fd, stream), daemon=True)
+            t.start()
+            self._threads.append(t)
+        w = threading.Thread(target=self._watch_prompts, daemon=True)
+        w.start()
+        self._threads.append(w)
+
+    def wait(self) -> RunResult:
+        assert self.proc
+        try:
+            code = self.proc.wait(timeout=self.timeout)
+        except subprocess.TimeoutExpired:
+            self.on_output("\n⏱️ Time limit reached, stopping the script.\n", "s2g")
+            self.stop()
+            code = self.proc.wait()
+        for t in self._threads[:2]:
+            t.join(timeout=2)
+        self._cleanup()
+        err = "".join(self._buf_err)
+        crash = None
+        if code != 0 and not self._stopped:
+            crash = parse_traceback(err, os.path.basename(str(self.plan.script)).replace(".s2g_run_", ""))
+        return RunResult(code, time.time() - self._t0, self._stopped, crash,
+                         "".join(self._buf_out))
+
+    def stop(self, grace: float = 3.0) -> None:
+        """Stop button: polite Ctrl+C first, then force-kill the whole process group."""
+        if not self.proc or self.proc.poll() is not None:
+            return
+        self._stopped = True
+        try:
+            pgid = os.getpgid(self.proc.pid)
+            os.killpg(pgid, signal.SIGINT)
+            try:
+                self.proc.wait(timeout=grace)
+            except subprocess.TimeoutExpired:
+                pass
+            # sweep: anything the script spawned (and left behind) goes too
+            try:
+                os.killpg(pgid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        except ProcessLookupError:
+            pass
+
+    @property
+    def running(self) -> bool:
+        return bool(self.proc and self.proc.poll() is None)
+
+    # ------------------------------------------------------------ input
+    def send_input(self, text: str, echo: bool = True) -> None:
+        if not self.running or not self.proc or not self.proc.stdin:
+            return
+        if echo:
+            self.on_output(text + "\n", "s2g")
+        try:
+            self.proc.stdin.write((text + "\n").encode())
+            self.proc.stdin.flush()
+        except (BrokenPipeError, OSError):
+            pass
+        with self._lock:
+            self.waiting_for_input = False
+            self._tail = ""
+            self._prompt_handled = False
+
+    def close_input(self) -> None:
+        """Like pressing Ctrl+D: tells the script there's no more input."""
+        if self.proc and self.proc.stdin:
+            try:
+                self.proc.stdin.close()
+            except OSError:
+                pass
+
+    # ------------------------------------------------------------ internals
+    def _reader(self, fd, stream: str) -> None:
+        while True:
+            chunk = os.read(fd.fileno(), 4096)
+            if not chunk:
+                break
+            text = chunk.decode("utf-8", errors="replace")
+            with self._lock:
+                (self._buf_out if stream == "out" else self._buf_err).append(text)
+                if stream == "out":
+                    self._last_out_time = time.time()
+                    nl = text.rfind("\n")
+                    self._tail = text[nl + 1:] if nl >= 0 else self._tail + text
+                    self._prompt_handled = False
+            self.on_output(text, stream)
+
+    def _watch_prompts(self) -> None:
+        """Detects when the script waits for typed input.
+
+        Linux: ask the kernel if the process is blocked reading stdin (exact).
+        Elsewhere: input("Name: ") prints without a newline and goes quiet (heuristic).
+        """
+        while self.running:
+            time.sleep(0.05)
+            blocked = blocked_on_stdin(self.proc.pid) if self.proc else None
+            with self._lock:
+                tail, idle = self._tail, time.time() - self._last_out_time
+                if self._prompt_handled:
+                    continue
+                if blocked is None:
+                    if not tail or idle < PROMPT_IDLE_SECONDS:
+                        continue
+                elif not blocked or idle < 0.1:
+                    continue
+                self._prompt_handled = True
+            if self._answers:
+                self.send_input(self._answers.pop(0))
+            else:
+                with self._lock:
+                    self.waiting_for_input = True
+                self.on_waiting(tail)
+
+    def _cleanup(self) -> None:
+        if self.plan.script.name.startswith(".s2g_run_"):
+            try:
+                self.plan.script.unlink()
+            except OSError:
+                pass

@@ -1,0 +1,139 @@
+"""Turns form values into a real command line (and a patched script for constants)."""
+from __future__ import annotations
+
+import ast
+import shlex
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Optional
+
+from ..analyzer.report import InputField, Report
+
+
+class MissingValueError(ValueError):
+    def __init__(self, missing: list[InputField]):
+        self.missing = missing
+        super().__init__("Please fill in: " + ", ".join(f.label for f in missing))
+
+
+@dataclass
+class Plan:
+    script: Path                 # the file to actually run (may be a patched copy)
+    args: list[str]              # command-line arguments after the script
+    answers: list[str]           # pre-filled answers for input() prompts, in order
+    cwd: Path                    # run from the script's own folder
+    preview: str = ""            # human-readable command, for the "advanced" view
+    notes: list[str] = field(default_factory=list)
+
+
+def _coerce(f: InputField, v: Any) -> Any:
+    if v is None or v == "":
+        return None
+    if f.value_type == "bool":
+        if isinstance(v, str):
+            return v.strip().lower() in ("1", "true", "yes", "y", "on")
+        return bool(v)
+    if f.value_type == "int":
+        return int(float(v))
+    if f.value_type == "float":
+        return float(v)
+    return v
+
+
+def _as_list(v: Any) -> list[str]:
+    if isinstance(v, (list, tuple)):
+        return [str(x) for x in v]
+    if isinstance(v, str) and v.strip():
+        return shlex.split(v)  # "a.jpg 'my photo.png'" -> two items
+    return [str(v)]
+
+
+def build_plan(report: Report, values: dict[str, Any], workdir: Optional[Path] = None) -> Plan:
+    """values: {field.name: value}. Missing optional fields fall back to the script's defaults."""
+    script = Path(report.script).resolve()
+    missing = [f for f in report.inputs
+               if f.required and f.source != "input()" and _coerce(f, values.get(f.name)) is None
+               and f.default is None]
+    if missing:
+        raise MissingValueError(missing)
+
+    positionals: list[tuple[int, list[str]]] = []
+    flags: list[str] = []
+    answers: list[str] = []
+    constants: dict[str, Any] = {}
+    notes: list[str] = []
+
+    for f in report.inputs:
+        raw = values.get(f.name)
+        try:
+            v = _coerce(f, raw)
+        except (TypeError, ValueError):
+            raise ValueError(f'"{f.label}" needs to be a {f.value_type}, got {raw!r}')
+
+        if f.source == "constant":
+            if v is not None and v != f.default:
+                constants[f.name] = v
+            continue
+
+        if f.source == "input()":
+            if v is not None:
+                answers.append(str(v).lower() if f.value_type == "bool" else str(v))
+            continue
+
+        if v is None:
+            continue  # optional and empty -> let the script use its own default
+
+        if f.flag is None:  # positional (argparse/click/typer/sys.argv)
+            positionals.append((f.position or 0, _as_list(v) if f.multiple else [str(v)]))
+            continue
+
+        if f.value_type == "bool":
+            if f.source == "typer":
+                flags.append(f.flag if v else "--no-" + f.flag[2:])
+            elif v != bool(f.default):  # store_true default False -> pass when True; store_false inverse
+                flags.append(f.flag)
+            continue
+
+        if f.multiple:
+            flags.append(f.flag)
+            flags += _as_list(v)
+        else:
+            flags += [f.flag, str(v)]
+
+    args = [a for _, vals in sorted(positionals, key=lambda p: p[0]) for a in vals] + flags
+
+    run_script = script
+    if constants:
+        run_script = patch_constants(script, constants, workdir or script.parent)
+        notes.append("Settings at the top of the script were changed for this run only. "
+                     "Your original file wasn't touched.")
+
+    preview = " ".join(shlex.quote(x) for x in ["python", script.name, *args])
+    return Plan(script=run_script, args=args, answers=answers, cwd=script.parent,
+                preview=preview, notes=notes)
+
+
+def patch_constants(script: Path, new_values: dict[str, Any], workdir: Path) -> Path:
+    """Writes a copy of the script with ALL_CAPS settings replaced. Original stays untouched."""
+    source = script.read_text(encoding="utf-8", errors="replace")
+    lines = source.splitlines(keepends=True)
+    tree = ast.parse(source)
+    edits = []
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 \
+                and isinstance(node.targets[0], ast.Name) and node.targets[0].id in new_values:
+            v = node.value
+            edits.append((v.lineno, v.col_offset, v.end_lineno, v.end_col_offset,
+                          repr(new_values[node.targets[0].id])))
+    # apply bottom-up so offsets stay valid
+    for l1, c1, l2, c2, text in sorted(edits, reverse=True):
+        if l1 == l2:
+            line = lines[l1 - 1]
+            lines[l1 - 1] = line[:c1] + text + line[c2:]
+        else:
+            first, last = lines[l1 - 1], lines[l2 - 1]
+            lines[l1 - 1:l2] = [first[:c1] + text + last[c2:]]
+    workdir.mkdir(parents=True, exist_ok=True)
+    out = workdir / f".s2g_run_{script.name}"
+    out.write_text("".join(lines), encoding="utf-8")
+    return out

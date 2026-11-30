@@ -2,81 +2,103 @@
 
 Run any Python tool without the terminal.
 
-**Status:** Phase 1 done ✅ (analyzer engine). Next: Phase 2 (env builder + runner).
-
-## What Phase 1 does
-
-Give it a Python script, get back a **health report**:
-
-| Part | What it finds |
-|---|---|
-| **Form fields** | argparse, click, typer, `sys.argv`, `input()` / `getpass()` prompts, editable `ALL_CAPS` settings. Each becomes a widget: text, number, checkbox, dropdown, file, folder, password |
-| **Dependencies** | pip packages (with import-name fixes like `cv2` → `opencv-python`), `requirements.txt`, system tools pip can't install (ffmpeg, tesseract...) |
-| **Bugs** | syntax errors, Python 2 code, undefined names, Windows-only code, hardcoded paths, `input()` used as a number, minimum Python version |
-| **Security** | deleting files, running commands, hidden/encoded code, SSH keys, browser data, crypto wallets, startup-file persistence, data sent to webhooks, keyloggers, typosquatted packages |
-
-Outputs: `can_run` (yes/no), `risk_level` (low / medium / high / critical).
+**Status:** Phase 2 done ✅ (analyzer + env builder + runner). Next: Phase 3 (basic GUI → v0).
 
 ## Quick start
 
 ```bash
 cd s2g
-uv venv && source .venv/bin/activate      # or: python3 -m venv .venv
-uv pip install -e ".[dev]"                # or: pip install -e ".[dev]"
-
-# readable report
-python -m s2gui.analyzer tests/samples/clean_argparse.py
-
-# JSON (what the GUI will consume)
-python -m s2gui.analyzer tests/samples/sketchy.py --json
-
-# tests
-pytest
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"
+python -m pytest
 ```
 
-## Use it from code
+### Try it
+
+```bash
+# health report
+s2g analyze tests/samples/sketchy.py
+
+# full run: analyze -> isolated env -> run with live output
+s2g run tests/samples/clean_argparse.py --set input_folder=~/Pictures --set width=800
+
+# interactive scripts: answer the prompts as they come
+s2g run tests/samples/interactive.py
+
+# list cached environments
+s2g envs
+```
+
+`s2g run` asks for any required value you didn't pass with `--set`. Risky scripts (high/critical)
+need you to type `RUN` before they start.
+
+## What each part does
+
+### 1. Analyzer (Phase 1)
+Reads the script and produces a health report:
+- **Form fields** from argparse, click, typer, `sys.argv`, `input()`/`getpass()`, `ALL_CAPS` settings
+- **Dependencies**: pip names (`cv2` → `opencv-python`), `requirements.txt`, system tools (ffmpeg, tesseract)
+- **Bugs**: syntax, Python 2, undefined names, Windows-only code, hardcoded paths, `input()` used as a number
+- **Security**: file deletion, commands, hidden/encoded code, SSH keys, browser data, wallets, persistence, webhooks, keyloggers, typosquats
+
+### 2. Env builder (Phase 2)
+- One isolated venv per dependency set, **cached and reused** (second run starts instantly)
+- Uses `uv` (bundled, very fast), falls back to pip
+- If a group install fails, retries package by package to find the culprit and explains why
+- Checks Python version and missing system tools (with the `apt install` command)
+- Looks up installed packages in the **OSV vulnerability database** (skipped quietly if offline)
+- Refuses to install typosquatted packages
+- Stored in `~/.local/share/s2g/envs/` (override with `S2G_HOME`)
+
+### 3. Runner (Phase 2)
+- Turns form values into the right command (positionals, flags, `store_false`, `nargs`, typer `--no-x`)
+- Changes `ALL_CAPS` settings in a **temporary copy**, your original file is never touched
+- Streams output live, runs from the script's own folder (so relative files and local imports work)
+- **Answers `input()` prompts**: pre-filled answers first, then asks live. On Linux it asks the kernel
+  whether the script is waiting on input, so even prompts with no text are caught
+- **Stop button**: Ctrl+C first, then force-kills the script and anything it spawned
+- Optional time limit
+- **Crash translator**: turns tracebacks into plain English with a suggestion
+
+## Use it from code (what the GUI will call)
 
 ```python
 from s2gui.analyzer import analyze
+from s2gui.envbuilder import build_env
+from s2gui.runner import ScriptRun, build_plan
 
-r = analyze("some_script.py")
-r.can_run        # False if it can't run as-is
-r.risk_level     # "low" | "medium" | "high" | "critical"
-r.inputs         # list of InputField -> build the form from these
-r.pip_packages   # what the env builder installs
-r.system_tools   # what to tell the user to install
-r.bugs, r.security
-r.to_dict()      # JSON-ready
+report = analyze("tool.py")
+env = build_env(report, log=print)
+plan = build_plan(report, {"width": 800, "input_folder": "pics"})
+
+run = ScriptRun(env.python, plan,
+                on_output=lambda text, stream: print(text, end=""),
+                on_waiting=lambda prompt: run.send_input("my answer"))
+run.start()
+result = run.wait()          # result.success, result.crash.explanation
 ```
 
 ## Layout
 
 ```
 s2gui/
-  analyzer/
-    __init__.py   analyze() entry point
-    report.py     Report / InputField / Finding / Dependency data model
-    inputs.py     form detection
-    deps.py       packages, system tools, typosquat check
-    bugs.py       syntax, py2, pyflakes, Linux traps, min Python
-    security.py   risk scan
-    astutil.py    shared AST helpers
-tests/
-  samples/        clean, interactive, buggy, sketchy, python2, click, messy
-  test_analyzer.py
+  __main__.py      s2g CLI (analyze / run / envs)
+  analyzer/        Phase 1: inputs, deps, bugs, security
+  envbuilder/      Phase 2: cached venvs, installs, tool + vulnerability checks
+  runner/          Phase 2: command building, live process, crash translator
+tests/             36 tests, samples/ has test scripts
 ```
 
-## Known limits (by design, for now)
+## Known limits (for now)
 
-- Static scan only. Obfuscated malware can hide from it. The real protection is the sandbox in Phase 5.
-- Single files. Multi-file repos and entry-point discovery come with GitHub intake (Phase 4).
-- Typosquat check uses a built-in list of popular packages. Live OSV vulnerability lookups come in Phase 2 at install time.
-- Catches broken code, not wrong logic.
+- No sandbox yet: scripts run with your normal user permissions. That's Phase 5. The risk gate is the protection until then.
+- Single files only. Repos and entry-point discovery come with GitHub intake (Phase 4).
+- Crash translator covers the common errors. AI explanations come in Phase 6.
 
 ## Roadmap
 
 1. ~~Phase 1: Analyzer~~ ✅
-2. Phase 2: Env builder (`uv` venvs) + Runner (subprocess, live output, `input()` piping)
+2. ~~Phase 2: Env builder + Runner~~ ✅
 3. Phase 3: Basic PySide6 GUI → **v0**
 4. Phase 4: GitHub intake
 5. Phase 5: Sandbox (bubblewrap + permissions)
