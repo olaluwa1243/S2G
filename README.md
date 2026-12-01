@@ -111,4 +111,4 @@ GitHub Actions runs the tests, builds the AppImage and publishes the release. Ev
 
 ---
 
-<p align="center">Made by <b>Olayade Omobolarinwa</b></p>
+<p align="center">Made by <b>Olayade Omobolarinwa</b> · <a href="LICENSE">MIT License</a></p>

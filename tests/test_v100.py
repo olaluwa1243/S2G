@@ -117,4 +117,5 @@ def test_first_run_shows_welcome_then_about_once(qapp, home, monkeypatch):
 def test_about_has_no_location():
     import inspect
     from s2gui.gui import dialogs
-    assert "Made by Olayade Omobolarinwa<" in inspect.getsource(dialogs.AboutDialog).replace("</span>", "<")
+    src = inspect.getsource(dialogs.AboutDialog)
+    assert "Made by Olayade Omobolarinwa" in src and "Lagos" not in src

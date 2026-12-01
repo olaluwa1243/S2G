@@ -20,7 +20,7 @@ from . import __version__
 
 EMAIL = "oolayade@yahoo.com"
 REPO = "olaluwa1243/S2G"
-FORM_ID = ""   # Formspree form id, e.g. "xyzabcd" from https://formspree.io/f/xyzabcd
+FORM_ID = "xzerlqln"   # Formspree form id, e.g. "xyzabcd" from https://formspree.io/f/xyzabcd
 KINDS = {"bug": "🐞 Something's broken", "idea": "💡 An idea", "praise": "💚 Just saying thanks", "other": "💬 Something else"}
 MAX_URL = 6000  # mail apps and browsers choke on very long links
 

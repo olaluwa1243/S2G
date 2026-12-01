@@ -136,3 +136,14 @@ def test_feedback_buttons_on_home_and_about(qapp, tmp_path, monkeypatch):
     assert "Feedback" in w.home.feedback_btn.text()
     assert "Feedback" in AboutDialog().feedback_btn.text()
     w.close()
+
+
+def test_direct_send_is_set_up():
+    assert fbm.FORM_ID and fbm.endpoint() == f"https://formspree.io/f/{fbm.FORM_ID}"
+
+
+def test_license_is_mit():
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent
+    text = (root / "LICENSE").read_text()
+    assert text.startswith("MIT License") and "Olayade Omobolarinwa" in text

@@ -61,7 +61,7 @@ class AboutDialog(QDialog):
             "S2G reads a Python tool, builds a form for its options, installs what it needs in its own "
             "environment and runs it in a sandbox, so you never have to touch the command line."
             f"<br><br><a href='{REPO}'>GitHub</a> · <a href='mailto:oolayade@yahoo.com'>oolayade@yahoo.com</a>"
-            "<br><br><span style='color:gray'>Made by Olayade Omobolarinwa</span>")
+            "<br><br><span style='color:gray'>Made by Olayade Omobolarinwa · MIT License</span>")
         about.setWordWrap(True)
         about.setOpenExternalLinks(True)
         about.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
