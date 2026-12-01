@@ -101,3 +101,20 @@ def test_welcome_can_skip_launcher(qapp, home):
     d.reject()                                       # closing with X counts as done too
     from s2gui.gui.dialogs import should_welcome
     assert not should_welcome() and not launcher_paths()[0].exists()
+
+
+def test_first_run_shows_welcome_then_about_once(qapp, home, monkeypatch):
+    from s2gui.gui import dialogs
+    seen = []
+    monkeypatch.setattr(dialogs.WelcomeDialog, "exec", lambda self: seen.append("welcome") or self.accept())
+    monkeypatch.setattr(dialogs.AboutDialog, "exec", lambda self: seen.append("about") or 0)
+    dialogs.first_run()
+    assert seen == ["welcome", "about"]
+    dialogs.first_run()                              # second launch: nothing pops up
+    assert seen == ["welcome", "about"]
+
+
+def test_about_has_no_location():
+    import inspect
+    from s2gui.gui import dialogs
+    assert "Made by Olayade Omobolarinwa<" in inspect.getsource(dialogs.AboutDialog).replace("</span>", "<")

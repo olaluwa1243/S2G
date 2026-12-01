@@ -61,7 +61,7 @@ class AboutDialog(QDialog):
             "S2G reads a Python tool, builds a form for its options, installs what it needs in its own "
             "environment and runs it in a sandbox, so you never have to touch the command line."
             f"<br><br><a href='{REPO}'>GitHub</a> · <a href='{REPO}/issues'>Report a problem</a>"
-            "<br><br><span style='color:gray'>Made by Olayade Omobolarinwa in Lagos 🇳🇬</span>")
+            "<br><br><span style='color:gray'>Made by Olayade Omobolarinwa</span>")
         about.setWordWrap(True)
         about.setOpenExternalLinks(True)
         about.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
@@ -177,3 +177,17 @@ class WelcomeDialog(QDialog):
 
 def should_welcome() -> bool:
     return not store.setting("welcomed")
+
+
+def should_show_about() -> bool:
+    """New users get the About page once, right after the welcome."""
+    return not store.setting("about_seen")
+
+
+def first_run(parent=None) -> None:
+    """Welcome, then About. Each shows once per user."""
+    if should_welcome():
+        WelcomeDialog(parent).exec()
+    if should_show_about():
+        store.set_setting("about_seen", __version__)
+        AboutDialog(parent).exec()

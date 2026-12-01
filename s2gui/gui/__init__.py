@@ -38,9 +38,9 @@ def main(argv: list[str] | None = None) -> int:
     app.setWindowIcon(QIcon(str(ICON)))
     win = MainWindow()
     win.show()
-    from .dialogs import WelcomeDialog, should_welcome
-    if should_welcome() and not os.environ.get("S2G_NO_WELCOME"):
-        WelcomeDialog(win).exec()
+    if not os.environ.get("S2G_NO_WELCOME"):
+        from .dialogs import first_run
+        first_run(win)
     from ..intake import looks_like_link
     files = [a for a in argv if a.endswith((".py", ".pyw")) and Path(a).exists()]
     links = [a for a in argv if not Path(a).exists() and looks_like_link(a)]
