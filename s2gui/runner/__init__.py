@@ -125,16 +125,23 @@ class ScriptRun:
         self._scratch: Optional[str] = None
 
     # ------------------------------------------------------------ lifecycle
-    def start(self) -> None:
+    def command(self, terminal: bool = False) -> tuple[list[str], dict[str, str]]:
+        """The full command line and environment for this run (sandbox included).
+
+        terminal=True is for a real terminal (Run in terminal): it has its own tty,
+        so the "fake a terminal" color switches are left out.
+        """
         env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8",
                # the project's own packages must import from anywhere in it (tools/x.py -> import pkg)
                "PYTHONPATH": os.pathsep.join(dict.fromkeys(
                    [str(self.plan.cwd), str(self.project)]
                    + ([str(self.project / "src")] if (self.project / "src").is_dir() else [])
                    + ([os.environ["PYTHONPATH"]] if os.environ.get("PYTHONPATH") else []))),
-               # S2G renders colors, so let tools (rich, click, pytest...) use them
-               "FORCE_COLOR": "1", "CLICOLOR_FORCE": "1", "PY_COLORS": "1",
-               "PYTHON_COLORS": "0",  # ...but keep Python's own tracebacks plain for the crash translator
+               **({} if terminal else {
+                   # S2G renders colors, so let tools (rich, click, pytest...) use them
+                   "FORCE_COLOR": "1", "CLICOLOR_FORCE": "1", "PY_COLORS": "1",
+                   "PYTHON_COLORS": "0",  # ...but keep Python's own tracebacks plain for the crash translator
+               }),
                **self.extra_env}
         if env.get("NO_COLOR"):  # the user's own "no colors please" still wins
             for k in ("FORCE_COLOR", "CLICOLOR_FORCE", "PY_COLORS"):
@@ -150,10 +157,15 @@ class ScriptRun:
         cmd = [self.python, "-u", *how, *self.plan.args]
         if self.sandbox is not None:
             from ..sandbox import bwrap_args, sandbox_env
-            self._scratch = tempfile.mkdtemp(prefix="s2g-home-")
+            if self._scratch is None:
+                self._scratch = tempfile.mkdtemp(prefix="s2g-home-")
             cmd = bwrap_args(self.sandbox, self.project, self.python, Path(self._scratch),
                              chdir=Path(self.plan.cwd)) + cmd
             env = sandbox_env(env)
+        return cmd, env
+
+    def start(self) -> None:
+        cmd, env = self.command()
         self._t0 = time.time()
         self.proc = subprocess.Popen(
             cmd,

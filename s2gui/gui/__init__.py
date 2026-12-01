@@ -13,7 +13,13 @@ import sys
 from pathlib import Path
 
 
+# Harmless Qt chatter on some desktops (Wayland focus changes, the portal app-ID handshake).
+# Only these two categories: real problems still print. Your own QT_LOGGING_RULES wins.
+QUIET_QT = "qt.qpa.wayland.textinput=false;qt.qpa.services=false"
+
+
 def main(argv: list[str] | None = None) -> int:
+    os.environ.setdefault("QT_LOGGING_RULES", QUIET_QT)
     try:
         from PySide6.QtWidgets import QApplication
     except ImportError:

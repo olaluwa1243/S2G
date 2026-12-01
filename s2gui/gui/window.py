@@ -302,6 +302,11 @@ class ScriptPage(QWidget):
                                    " color: white; border-radius: 6px; }"
                                    "QPushButton:disabled { background: #666; color: #ccc; }")
         rl.addWidget(self.run_btn)
+        self.term_btn = QPushButton("⌨  Run in terminal")
+        self.term_btn.setToolTip("Opens it in your terminal app instead. Use this for tools you type into while "
+                                 "they run: interactive shells, menus, arrow keys, tab completion.")
+        self.term_btn.setStyleSheet("QPushButton { padding: 6px; }")
+        rl.addWidget(self.term_btn)
         self.blocked = QLabel()
         self.blocked.setWordWrap(True)
         self.blocked.setStyleSheet("color: #f85149;")
@@ -347,6 +352,7 @@ class ScriptPage(QWidget):
         r = self.report
         ok = bool(r and r.can_run and (not self.trust.isVisibleTo(self) or self.trust.isChecked()))
         self.run_btn.setEnabled(ok)
+        self.term_btn.setEnabled(ok)
 
 
 # ====================================================================== window
@@ -374,6 +380,7 @@ class MainWindow(QMainWindow):
         self.home.apps.run_app.connect(lambda i: self.open_app(i, run=True))
         self.current_app: Optional[str] = None
         self.script.run_btn.clicked.connect(self.start_run)
+        self.script.term_btn.clicked.connect(lambda: self.start_run(terminal=True))
         self.runner.back_clicked.connect(lambda: self.stack.setCurrentWidget(self.script))
         self.runner.again_clicked.connect(self.start_run)
         self.runner.stop_clicked.connect(self.stop_run)
@@ -527,7 +534,8 @@ class MainWindow(QMainWindow):
                 break
 
     # ---------------------------------------------------------------- running
-    def start_run(self) -> None:
+    def start_run(self, terminal: bool = False) -> None:
+        self._in_terminal = terminal
         r = self.script.report
         form = self.script.form
         if not r or not form or (self.bridge and self.bridge.running):
@@ -604,6 +612,9 @@ class MainWindow(QMainWindow):
         for n in self.plan.notes:
             self.runner.setup_log("ℹ️  " + n)
         self.runner.setup_log(self.run_perms.summary(self.run_project))
+        if getattr(self, "_in_terminal", False):
+            self._open_in_terminal(env)
+            return
         self.runner.console.write("─" * 60 + "\n", "setup")
 
         self.bridge = RunBridge(env.python, self.plan, parent=self,
@@ -616,6 +627,31 @@ class MainWindow(QMainWindow):
         self._watch = rs.watch_dirs(self.run_project, self.plan.cwd, self.run_perms.write)
         self._before = rs.snapshot(self._watch)
         self.bridge.start()
+
+    def _open_in_terminal(self, env) -> None:
+        """Same command, same sandbox, but in the user's own terminal window."""
+        from ..runner import ScriptRun
+        from ..runner.terminal import NoTerminalError, find_terminal, open_in_terminal
+        run = ScriptRun(env.python, self.plan, sandbox=self.run_perms, project=self.run_project)
+        cmd, run_env = run.command(terminal=True)
+        name = Path(self.plan.script).name
+        try:
+            open_in_terminal(cmd, run_env, Path(self.plan.cwd), name,
+                             cleanup=Path(run._scratch) if run._scratch else None)
+        except (NoTerminalError, OSError) as e:
+            self.runner.show_result("bad", "Couldn't open a terminal", html.escape(str(e)))
+            return
+        term = Path(find_terminal()[0]).name
+        notes = "<br><br>".join(getattr(self, "_pending_notes", []))
+        body = (f"It's running in a <b>{html.escape(term)}</b> window now. Type into it like any terminal; "
+                "the window stays open when it finishes so you can read the output.")
+        if self.plan.answers:
+            body += "<br><br>Answers you filled in for its questions aren't typed in for you there: answer them in the window."
+        if self.run_perms.enabled:
+            body += "<br><br>🛡️ Still sandboxed, with the same permissions as a normal run."
+        self.runner.show_result("good", "⌨ Opened in your terminal", body + (f"<br><br>{notes}" if notes else ""))
+        self.runner.console.write(f"▶ {self.plan.preview}\n(running in {term}: output shows there, not here)\n",
+                                  "setup")
 
     def _record_app_run(self, res, head) -> None:
         app = store.app(self.current_app) if self.current_app else None
