@@ -38,12 +38,22 @@ echo "🧩 Installing S2G and PySide6"
 find "$APPDIR/usr/python" -name "__pycache__" -type d -prune -exec rm -rf {} +
 rm -rf "$APPDIR/usr/python/lib/python$PYV/test" "$APPDIR/usr/python/lib/python$PYV/idlelib"
 
-# 4. AppDir furniture: launcher, menu entry, icon
+# 4. AppDir furniture: launcher, menu entry, icon (appimagetool wants a PNG; render it
+#    from our SVG with the PySide6 we just installed, so no extra tools are needed)
 cp "$ROOT/packaging/appimage/AppRun" "$APPDIR/AppRun"
-chmod +x "$APPDIR/AppRun"
 cp "$ROOT/packaging/appimage/s2g.desktop" "$APPDIR/s2g.desktop"
-cp "$ROOT/s2gui/assets/s2g.svg" "$APPDIR/s2g.svg"
-ln -s s2g.svg "$APPDIR/.DirIcon"
+QT_QPA_PLATFORM=offscreen "$PY" -s - "$ROOT/s2gui/assets/s2g.svg" "$APPDIR/s2g.png" <<'PYEOF'
+import sys
+from PySide6.QtGui import QGuiApplication, QIcon
+app = QGuiApplication([])
+if not QIcon(sys.argv[1]).pixmap(256, 256).save(sys.argv[2], "PNG"):
+    sys.exit("couldn't render the icon")
+PYEOF
+
+# AppImages are run by other users too: everything readable, AppRun executable
+# (a strict umask like 077 would otherwise make appimagetool refuse to pack)
+chmod -R u+rwX,go+rX,go-w "$APPDIR"
+chmod 755 "$APPDIR/AppRun"
 
 # 5. pack it
 echo "🗜️  Packing"
