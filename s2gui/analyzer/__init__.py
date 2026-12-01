@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 from pathlib import Path
+from typing import Optional
 
 from . import follow, bugs, deps, inputs, security
 from .astutil import attach_parents
@@ -56,6 +57,15 @@ def _analyze(source: str, path: Path) -> Report:
     report.dependencies, report.system_tools, typo = deps.detect(tree, path)
     report.security += typo
 
+    # 2a. A module the project's installed command calls (`theHarvester = "pkg.theHarvester:main"`):
+    # it only defines main(). S2G calls that function the way the command would.
+    if not report.runs_on_its_own:
+        fn = entry_function(tree, path)
+        if fn:
+            report.entry = fn
+            report.runs_on_its_own = True
+            report.bugs = [b for b in report.bugs if b.category != "nothing-runs"]
+
     # 2b. A thin wrapper ("from tool import __main__; __main__.main()"): the options live in
     # the project's own code. Follow the imports to find them.
     flaggy = any(f.source in ("argparse", "optparse", "click", "typer") for f in report.inputs)
@@ -85,3 +95,29 @@ def _analyze(source: str, path: Path) -> Report:
     # 5. Security
     report.security += security.scan(tree, lines)
     return report
+
+
+def entry_function(tree: ast.Module, path: Path) -> Optional[str]:
+    """The function to call for a file that only defines functions: the one the project's
+    [project.scripts] point at, else a top-level `main`. None if there's no sensible one."""
+    funcs = {n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+    if not funcs:
+        return None
+    try:
+        import tomllib
+        d = path.resolve().parent
+        for _ in range(6):
+            pp = d / "pyproject.toml"
+            if pp.is_file():
+                scripts = tomllib.loads(pp.read_text(errors="ignore")).get("project", {}).get("scripts", {})
+                for target in scripts.values():
+                    mod, _, fn = str(target).partition(":")
+                    if mod.split(".")[-1] == path.stem and fn in funcs:
+                        return fn
+                break
+            if d.parent == d:
+                break
+            d = d.parent
+    except Exception:
+        pass
+    return "main" if "main" in funcs else None

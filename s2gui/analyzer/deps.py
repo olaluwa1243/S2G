@@ -153,9 +153,25 @@ def _local_modules(script: Path) -> set[str]:
     return names
 
 
+def _marker_applies(marker: str) -> bool:
+    """`winloop; platform_system == 'Windows'` -> False on Linux. Unknown markers count as true."""
+    try:
+        from packaging.markers import Marker
+        return Marker(marker).evaluate()
+    except Exception:
+        m = marker.lower()
+        if re.search(r"(platform_system|sys_platform|os_name)\s*==\s*['\"](windows|win32|nt|darwin|cygwin)", m):
+            return False
+        if re.search(r"python_version\s*<\s*['\"](2|3\.[0-7])['\"]", m):
+            return False  # backports for Pythons S2G never runs
+        return True
+
+
 def _req_name(line: str) -> str | None:
     line = line.split(" #")[0].split("#")[0].strip() if not line.startswith("#") else ""
     if not line or line.startswith("-") or "://" in line or " @ " in line:
+        return None
+    if ";" in line and not _marker_applies(line.split(";", 1)[1].strip()):
         return None
     name = re.split(r"[<>=!~\[; ]", line, maxsplit=1)[0].strip()
     return name or None

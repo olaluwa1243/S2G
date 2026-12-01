@@ -66,6 +66,7 @@ class Report:
     system_tools: list[str] = field(default_factory=list)
     bugs: list[Finding] = field(default_factory=list)
     security: list[Finding] = field(default_factory=list)
+    entry: Optional[str] = None      # a function to call: the file only defines main(), its installed command calls it
     options_from: Optional[str] = None  # the options live in another file (thin wrapper), e.g. pkg/cli.py
 
     # ---- derived summaries ----

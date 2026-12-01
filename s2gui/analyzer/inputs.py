@@ -157,6 +157,7 @@ def _flag_label(dest: str, flag: Optional[str]) -> str:
     def words(x: str) -> list[str]:
         return " ".join(_unglue(w) for w in _split_camel(x).replace("-", " ").replace("_", " ").split()).split()
 
+    dest = re.sub(r"^(args|opts?|options|arg)_(?=\w)", "", dest)  # XSStrike: dest="args_seeds"
     long_name = flag[2:] if flag and flag.startswith("--") else ""
     if len(long_name) < 3:
         return _labelize(" ".join(words(dest)))
@@ -275,7 +276,7 @@ def _argparse(tree: ast.AST, aliases) -> list[InputField]:
 
         widget = "file" if vtype == "path" else guess_widget(dest, vtype, choices, help_text)
         label = _labelize(dest) if positional else _flag_label(dest, flag)
-        if len(dest) <= 2 and not positional and not (flag or "").startswith("--"):
+        if len(dest) <= 3 and not positional and not (flag or "").startswith("--"):
             label = _short_label(flag or names[0], help_text) or label
         fields.append(InputField(
             name=dest, label=label, source="argparse", widget=widget,

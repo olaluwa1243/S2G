@@ -140,8 +140,14 @@ class ScriptRun:
             for k in ("FORCE_COLOR", "CLICOLOR_FORCE", "PY_COLORS"):
                 env.pop(k, None)
         env.pop("VIRTUAL_ENV", None)  # don't leak S2G's own venv into the script
-        cmd = [self.python, "-u", *(["-m", self.plan.module] if self.plan.module else [str(self.plan.script)]),
-               *self.plan.args]
+        if getattr(self.plan, "entry", None):
+            from .command import entry_code
+            how = ["-c", entry_code(self.plan.module, self.plan.entry, Path(self.plan.script).stem)]
+        elif self.plan.module:
+            how = ["-m", self.plan.module]
+        else:
+            how = [str(self.plan.script)]
+        cmd = [self.python, "-u", *how, *self.plan.args]
         if self.sandbox is not None:
             from ..sandbox import bwrap_args, sandbox_env
             self._scratch = tempfile.mkdtemp(prefix="s2g-home-")

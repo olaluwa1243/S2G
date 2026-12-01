@@ -27,6 +27,7 @@ class Plan:
     preview: str = ""            # human-readable command, for the "advanced" view
     notes: list[str] = field(default_factory=list)
     module: Optional[str] = None # set -> run as `python -m module` from cwd (package scripts)
+    entry: Optional[str] = None  # set -> import the script and call this function (see entry_code)
 
 
 def package_mode(script: Path) -> Optional[tuple[Path, str]]:
@@ -226,6 +227,15 @@ def build_plan(report: Report, values: dict[str, Any], workdir: Optional[Path] =
     secret_vals = {str(values.get(f.name)) for f in report.inputs
                    if f.widget == "password" and values.get(f.name) not in (None, "")}
     shown = ["••••" if a in secret_vals else a for a in args]
+    entry = getattr(report, "entry", None)
+    if entry:
+        # the file only defines main(); its installed command calls it. Do the same.
+        mod = module or run_script.stem
+        cwd = pkg[0] if pkg else run_script.parent
+        preview = " ".join(shlex.quote(x) for x in [script.stem, *shown])
+        notes.append(f"Runs {script.stem} the way its installed command does (calls {entry}()).")
+        return Plan(script=run_script, args=args, answers=answers, cwd=cwd,
+                    preview=preview, notes=notes, module=mod, entry=entry)
     if pkg:
         cwd = pkg[0]
         preview = " ".join(shlex.quote(x) for x in ["python", "-m", pkg[1], *shown])
@@ -235,6 +245,18 @@ def build_plan(report: Report, values: dict[str, Any], workdir: Optional[Path] =
         preview = " ".join(shlex.quote(x) for x in ["python", script.name, *shown])
     return Plan(script=run_script, args=args, answers=answers, cwd=cwd,
                 preview=preview, notes=notes, module=module)
+
+
+def entry_code(module: str, func: str, prog: str) -> str:
+    """`python -c` source that runs `module.func()` like a console-script would (sync or async)."""
+    return ("import sys, asyncio, inspect\n"
+            f"sys.argv[0] = {prog!r}\n"
+            f"from {module} import {func} as _s2g_entry\n"
+            "_r = _s2g_entry()\n"
+            "if inspect.isawaitable(_r):\n"
+            "    _r = asyncio.run(_r)\n"
+            "sys.exit(_r)\n")
+
 
 
 def patch_constants(script: Path, new_values: dict[str, Any], workdir: Path,

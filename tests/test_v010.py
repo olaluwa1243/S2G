@@ -290,3 +290,69 @@ def test_syntax_warnings_from_old_code_stay_quiet(tmp_path):
                          capture_output=True, text=True, cwd=Path(__file__).parent.parent)
     assert out.returncode == 0, out.stderr
     assert "SyntaxWarning" not in out.stderr
+
+
+# ------------------------------------------------------------------ v0.10.1: theHarvester layout
+@pytest.fixture
+def harvester(tmp_path):
+    """theHarvester: theHarvester/theHarvester.py only DEFINES main(); the installed
+    `theHarvester` command calls it. The argparse options live in theHarvester/__main__.py."""
+    import json
+    root = tmp_path / "laramies__theHarvester__default"
+    (root).mkdir()
+    (root / ".s2g-origin.json").write_text(json.dumps({"url": "x", "title": "laramies/theHarvester", "local": []}))
+    write(root, "pyproject.toml", """
+        [project]
+        name = "theHarvester"
+        dependencies = ["aiohttp", "uvloop; platform_system != 'Windows'", "winloop; platform_system == 'Windows'"]
+        [project.scripts]
+        theHarvester = "theHarvester.theHarvester:main"
+    """)
+    write(root, "theHarvester/__init__.py", "")
+    write(root, "theHarvester/__main__.py", """
+        import argparse
+
+        def build_parser():
+            p = argparse.ArgumentParser()
+            p.add_argument("-d", "--domain", required=True, help="Company name or domain to search")
+            p.add_argument("-l", "--limit", type=int, default=500, help="Limit the number of results")
+            return p
+
+        async def entry_point():
+            args = build_parser().parse_args()
+            print(f"searching {args.domain} limit={args.limit}")
+    """)
+    return write(root, "theHarvester/theHarvester.py", """
+        import asyncio
+        import sys
+        from theHarvester import __main__
+
+        def main() -> None:
+            if sys.platform == "win32":
+                import winloop
+            asyncio.run(__main__.entry_point())
+    """), root
+
+
+def test_options_found_through_the_package_import(harvester):
+    script, _ = harvester
+    r = analyze(script)
+    assert r.interface == "argparse" and [f.name for f in r.inputs] == ["domain", "limit"]
+    assert r.entry == "main" and r.runs_on_its_own
+    assert not any(b.category == "nothing-runs" for b in r.bugs)
+    pip = sorted(d.pip_name for d in r.dependencies if d.kind == "third-party")
+    assert "winloop" not in pip and "aiohttp" in pip  # pyproject markers respected
+
+
+def test_entry_function_actually_runs(harvester):
+    import sys
+    from s2gui.runner import ScriptRun
+    script, root = harvester
+    plan = build_plan(analyze(script), {"domain": "example.com", "limit": 7})
+    out = []
+    sr = ScriptRun(sys.executable, plan, on_output=lambda t, s: out.append(t),
+                   on_waiting=lambda p: None, timeout=60, project=root)
+    sr.start()
+    res = sr.wait()
+    assert res.exit_code == 0, "".join(out)
+    assert "searching example.com limit=7" in "".join(out)

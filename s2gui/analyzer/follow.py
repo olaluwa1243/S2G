@@ -24,8 +24,14 @@ def import_roots(script: Path) -> list[Path]:
     """Folders a project's own imports resolve from: the script's folder, the project root, src/."""
     script = Path(script).resolve()
     root = project_root(script)
+    # inside a package, imports resolve from the folder ABOVE the top package (that's what
+    # `python -m pkg` and installed commands see). theHarvester/theHarvester.py imports
+    # `from theHarvester import __main__`: the package, not itself.
+    top = script.parent
+    while (top / "__init__.py").exists() and top.parent != top:
+        top = top.parent
     out = []
-    for d in (script.parent, root, root / "src"):
+    for d in (top, script.parent, root, root / "src"):
         if d.is_dir() and d not in out:
             out.append(d)
     return out
@@ -57,7 +63,7 @@ def local_imports(tree: ast.Module, path: Path, roots: list[Path]) -> list[Path]
             for a in node.names:
                 for r in roots:
                     f = _module_file(r, a.name)
-                    if f:
+                    if f and f.resolve() != path.resolve():
                         add(f)
                         break
         elif isinstance(node, ast.ImportFrom):
@@ -72,6 +78,8 @@ def local_imports(tree: ast.Module, path: Path, roots: list[Path]) -> list[Path]
                 mod = node.module or ""
             for b in bases:
                 f = _module_file(b, mod)
+                if f and f.resolve() == path.resolve():
+                    f = None  # a script named like its package doesn't import itself
                 if not f and not mod:
                     f = None
                 # "from pkg import sub" may name a submodule
