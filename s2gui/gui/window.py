@@ -65,6 +65,13 @@ class HomePage(QWidget):
             w_.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         lay.addLayout(head)
         lay.addWidget(sub, alignment=Qt.AlignmentFlag.AlignHCenter)
+        self.update_banner = QPushButton()
+        self.update_banner.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.update_banner.setStyleSheet("QPushButton { background: #1f6f3f; color: white; border-radius: 6px;"
+                                         " padding: 6px 14px; font-weight: bold; }")
+        self.update_banner.clicked.connect(self._open_updates)
+        self.update_banner.hide()
+        lay.addWidget(self.update_banner, alignment=Qt.AlignmentFlag.AlignHCenter)
         lay.addSpacing(20)
 
         self.open_btn = QPushButton("📂  Open a Python script…")
@@ -162,6 +169,36 @@ class HomePage(QWidget):
         from . import theme
         theme.cycle(QApplication.instance())
         self._theme_label()
+
+    def show_update(self, version: str | None) -> None:
+        """The green "new version" pill under the title. None hides it."""
+        from .. import updates
+        if version and updates.is_newer(version):
+            self.update_banner.setText(f"✨ S2G {version} is out · see what's new")
+            self.update_banner.show()
+        else:
+            self.update_banner.hide()
+
+    def _open_updates(self) -> None:
+        from .update_dialog import UpdateDialog
+        UpdateDialog(self, release=getattr(self, "latest_release", None)).exec()
+        self.show_update(store.setting("update_available"))
+
+    def check_updates_quietly(self) -> None:
+        """Once a day, in the background. Silent unless there's something new."""
+        from .update_dialog import Checker, auto_check_due, auto_check_enabled
+        if auto_check_enabled():
+            self.show_update(store.setting("update_available"))  # remembered from the last check
+        if not auto_check_due():
+            return
+        self._checker = Checker(self)
+        self._checker.done.connect(self._update_found)   # a method, so it runs on the UI thread
+        self._checker.start()
+
+    def _update_found(self, rel) -> None:
+        self.latest_release = rel
+        store.set_setting("update_available", rel.version if rel.newer else None)
+        self.show_update(rel.version if rel.newer else None)
 
     def _about(self) -> None:
         from .dialogs import AboutDialog

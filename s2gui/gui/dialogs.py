@@ -77,10 +77,17 @@ class AboutDialog(QDialog):
         close = QPushButton("Close")
         close.setDefault(True)
         close.clicked.connect(self.accept)
+        self.update_btn = QPushButton("🔄 Check for updates")
+        self.update_btn.clicked.connect(self._updates)
         row.addWidget(self.copy_btn)
+        row.addWidget(self.update_btn)
         row.addStretch(1)
         row.addWidget(close)
         lay.addLayout(row)
+
+    def _updates(self) -> None:
+        from .update_dialog import UpdateDialog
+        UpdateDialog(self).exec()
 
     def _copy(self) -> None:
         QGuiApplication.clipboard().setText(system_info())

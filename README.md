@@ -2,7 +2,7 @@
 
 Run any Python tool without the terminal.
 
-**Status:** v1.0 ✅ dark mode, first-run welcome, Help & manual, built-in terminal for interactive tools, pipx/AppImage install.
+**Status:** v1.1 ✅ check for updates, dark mode, first-run welcome, Help & manual, built-in terminal, pipx/AppImage install.
 
 ## Install
 
@@ -171,6 +171,15 @@ Limits: raw sockets / ARP scans and anything needing root won't work sandboxed; 
 - **🌙 Dark mode**: the footer on Home switches between *system* (follows your desktop), *light* and *dark*. Your pick is remembered.
 - **First launch** shows a short welcome: how S2G works in 4 steps, a theme picker and an "Add S2G to my app menu" box. It only shows once.
 - **ℹ️ About** (Home footer) has the version, links and a **Copy system info** button for bug reports.
+
+## Updates
+
+- S2G checks GitHub for a new release **once a day** in the background. When there is one, a green **✨ S2G x.y is out** pill shows on Home.
+- **ℹ️ About → 🔄 Check for updates** checks right away and shows what's new.
+  - **AppImage**: one click downloads the new AppImage and swaps it in place (your apps and settings stay). Then restart.
+  - **pipx**: `pipx upgrade s2gui` · **source checkout**: `git pull` (the window gives you the exact command with a Copy button).
+- From the terminal: `s2g update`.
+- Don't want it? Untick **Check automatically once a day** in the update window. The check only talks to GitHub and sends nothing about you.
 
 ## Help & manual
 

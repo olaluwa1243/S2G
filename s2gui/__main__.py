@@ -319,6 +319,28 @@ def cmd_scan(a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_update(a: argparse.Namespace) -> int:
+    from . import __version__, updates
+    print(f"S2G {__version__}: checking GitHub for a newer version…")
+    try:
+        rel = updates.check()
+    except updates.UpdateError as e:
+        print(f"⚠️  {e}")
+        return 1
+    if not rel.newer:
+        print(f"✅ You're up to date ({__version__} is the latest).")
+        return 0
+    print(f"✨ S2G {rel.version} is out" + (f" (released {rel.published})" if rel.published else "") + ".")
+    if rel.notes:
+        print("\nWhat's new:\n" + "\n".join("  " + ln for ln in rel.notes.splitlines()[:25]))
+    kind = updates.install_kind()
+    if kind == "appimage":
+        print(f"\nOpen S2G → ℹ️ About → 🔄 Check for updates to install it in one click,\nor download it: {rel.url}")
+    else:
+        print(f"\nUpdate with:\n  {updates.update_command(kind)}")
+    return 0
+
+
 def cmd_unpin(a: argparse.Namespace) -> int:
     from .gui import store
     app = find_app(a.name)
@@ -580,6 +602,8 @@ def _main() -> None:
     ps.add_argument("--pin-all", action="store_true", help="pin every tool that's ready to run")
     ps.add_argument("--all", action="store_true", help="list everything, not just the first 40")
 
+    sub.add_parser("update", help="check for a newer S2G and show how to get it")
+
     pu = sub.add_parser("unpin", help="remove a saved app")
     pu.add_argument("name")
 
@@ -596,6 +620,8 @@ def _main() -> None:
         sys.exit(cmd_ai(a))
     elif a.cmd == "scan":
         sys.exit(cmd_scan(a))
+    elif a.cmd == "update":
+        sys.exit(cmd_update(a))
     elif a.cmd == "unpin":
         sys.exit(cmd_unpin(a))
     elif a.cmd == "gui":

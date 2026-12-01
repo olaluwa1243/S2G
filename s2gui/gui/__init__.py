@@ -20,6 +20,9 @@ QUIET_QT = "qt.qpa.wayland.textinput=false;qt.qpa.services=false"
 
 def main(argv: list[str] | None = None) -> int:
     os.environ.setdefault("QT_LOGGING_RULES", QUIET_QT)
+    import faulthandler
+    if sys.stderr is not None:
+        faulthandler.enable()  # a native crash prints where it happened instead of just "bus error"
     try:
         from PySide6.QtWidgets import QApplication
     except ImportError:
@@ -39,8 +42,15 @@ def main(argv: list[str] | None = None) -> int:
     win = MainWindow()
     win.show()
     if not os.environ.get("S2G_NO_WELCOME"):
-        from .dialogs import first_run
-        first_run(win)
+        # after the main loop is running and the window is mapped: a modal dialog opened before
+        # that can take Qt's Wayland backend down (bus error) on some desktops
+        from PySide6.QtCore import QTimer
+        from .dialogs import first_run, should_show_about, should_welcome
+        if should_welcome() or should_show_about():
+            QTimer.singleShot(400, lambda: first_run(win))
+    if not os.environ.get("S2G_NO_UPDATE_CHECK"):
+        from PySide6.QtCore import QTimer
+        QTimer.singleShot(2500, win.home.check_updates_quietly)
     from ..intake import looks_like_link
     files = [a for a in argv if a.endswith((".py", ".pyw")) and Path(a).exists()]
     links = [a for a in argv if not Path(a).exists() and looks_like_link(a)]
