@@ -1,10 +1,10 @@
 [project]
 name = "s2gui"
-version = "0.13.0"
+version = "0.14.0"
 description = "S2G (Script to GUI): run any Python tool without the terminal"
 readme = "README.md"
 requires-python = ">=3.10"
-dependencies = ["pyflakes>=3.0", "uv>=0.5"]
+dependencies = ["pyflakes>=3.0", "uv>=0.5", "pyte>=0.8"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "pillow>=10"]

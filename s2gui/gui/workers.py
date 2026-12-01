@@ -62,11 +62,25 @@ class RunBridge(QObject):
     finished = Signal(object)   # RunResult
 
     def __init__(self, python: str, plan: Plan, timeout: Optional[float] = None, parent=None,
-                 sandbox=None, project=None):
+                 sandbox=None, project=None, pty: bool = False, size: tuple[int, int] = (100, 30)):
         super().__init__(parent)
-        self.run = ScriptRun(python, plan, on_output=self.output.emit,
-                             on_waiting=self.waiting.emit, timeout=timeout,
-                             sandbox=sandbox, project=project)
+        kw = dict(on_output=self.output.emit, on_waiting=self.waiting.emit, timeout=timeout,
+                  sandbox=sandbox, project=project)
+        if pty:
+            from ..runner.pty_run import PtyRun
+            self.run = PtyRun(python, plan, size=size, **kw)
+        else:
+            self.run = ScriptRun(python, plan, **kw)
+        self.pty = pty
+
+    def write(self, data: bytes) -> None:
+        """Keystrokes from the terminal panel."""
+        if self.pty:
+            self.run.write(data)
+
+    def resize(self, cols: int, rows: int) -> None:
+        if self.pty:
+            self.run.resize(cols, rows)
 
     def start(self) -> None:
         self.run.start()

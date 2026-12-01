@@ -94,7 +94,58 @@ def _analyze(source: str, path: Path) -> Report:
 
     # 5. Security
     report.security += security.scan(tree, lines)
+
+    # 6. Does it need a real terminal? (the built-in terminal panel switches on for these)
+    report.interactive = needs_terminal(tree, report)
     return report
+
+
+# imports that only work properly in a real terminal -> why, in plain words
+TERMINAL_LIBS = {
+    "curses": "draws a full-screen interface (curses)",
+    "prompt_toolkit": "has interactive prompts with completion (prompt_toolkit)",
+    "urwid": "draws a full-screen interface (urwid)",
+    "npyscreen": "draws a full-screen interface (npyscreen)",
+    "textual": "draws a full-screen interface (Textual)",
+    "asciimatics": "draws a full-screen interface (asciimatics)",
+    "blessed": "controls the terminal directly (blessed)",
+    "blessings": "controls the terminal directly (blessings)",
+    "questionary": "asks questions with arrow-key menus (questionary)",
+    "InquirerPy": "asks questions with arrow-key menus (InquirerPy)",
+    "inquirer": "asks questions with arrow-key menus (inquirer)",
+    "PyInquirer": "asks questions with arrow-key menus (PyInquirer)",
+    "pick": "has an arrow-key picker (pick)",
+    "simple_term_menu": "has an arrow-key menu (simple-term-menu)",
+    "readchar": "reads single key presses (readchar)",
+    "getch": "reads single key presses (getch)",
+    "pwn": "can hand you an interactive session (pwntools)",
+}
+
+
+def needs_terminal(tree: ast.Module, report: Report) -> list[str]:
+    why: list[str] = []
+    names = {d.import_name.split(".")[0] for d in report.dependencies}
+    for mod, reason in TERMINAL_LIBS.items():
+        if mod in names and reason not in why:
+            why.append(reason)
+    for n in ast.walk(tree):
+        # class Shell(cmd.Cmd) / class Shell(Cmd): an interactive command shell
+        if isinstance(n, ast.ClassDef) and any(
+                (isinstance(b, ast.Attribute) and b.attr == "Cmd") or (isinstance(b, ast.Name) and b.id == "Cmd")
+                for b in n.bases) and "cmd" in names:
+            why.append("has its own interactive command shell (cmd)")
+            break
+    for n in ast.walk(tree):
+        # code.interact() / tty.setraw(): an interactive Python shell, raw key reading
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and isinstance(n.func.value, ast.Name):
+            pair = (n.func.value.id, n.func.attr)
+            if pair == ("code", "interact"):
+                why.append("can open an interactive Python shell")
+                break
+            if pair in (("tty", "setraw"), ("tty", "setcbreak")):
+                why.append("reads single key presses (tty raw mode)")
+                break
+    return why
 
 
 def entry_function(tree: ast.Module, path: Path) -> Optional[str]:

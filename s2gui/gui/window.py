@@ -222,6 +222,9 @@ def report_html(r: Report) -> str:
     out.append(f"<p><b>How it takes input:</b> {e(kind)}<br>"
                f"<b>Needs Python:</b> {e(r.min_python)} or newer</p>")
 
+    if r.interactive:
+        out.append("<p><b>⌨️ Interactive:</b> " + e("; ".join(r.interactive)) +
+                   ". <i>It runs in S2G's built-in terminal so you can type into it.</i></p>")
     pk = r.pip_packages
     out.append("<p><b>📦 Will install:</b> " + (e(", ".join(pk)) if pk else "nothing extra") + "</p>")
     if r.system_tools:
@@ -301,10 +304,14 @@ class ScriptPage(QWidget):
         self.run_btn.setStyleSheet("QPushButton { font-size: 16px; font-weight: bold; background: #2d7d46;"
                                    " color: white; border-radius: 6px; }"
                                    "QPushButton:disabled { background: #666; color: #ccc; }")
+        self.pty_box = QCheckBox("Built-in terminal (type into it: arrow keys, Tab, menus)")
+        self.pty_box.setToolTip("Runs the script in a real terminal inside S2G instead of the plain output view. "
+                                "Turned on automatically for tools that need it.")
+        rl.addWidget(self.pty_box)
         rl.addWidget(self.run_btn)
         self.term_btn = QPushButton("⌨  Run in terminal")
-        self.term_btn.setToolTip("Opens it in your terminal app instead. Use this for tools you type into while "
-                                 "they run: interactive shells, menus, arrow keys, tab completion.")
+        self.term_btn.setToolTip("Opens it in a separate window of your own terminal app (qterminal, gnome-terminal...).")
+        self.term_btn.setText("⧉  Open in my terminal app")
         self.term_btn.setStyleSheet("QPushButton { padding: 6px; }")
         rl.addWidget(self.term_btn)
         self.blocked = QLabel()
@@ -323,6 +330,7 @@ class ScriptPage(QWidget):
         self.report_view.setHtml(report_html(r))
         self.form = FormView(r.inputs)
         self.form.set_values(saved)
+        self.pty_box.setChecked(bool(r.interactive))
         self.scroll.setWidget(self.form)
 
         origin = origin_of(p)
@@ -536,6 +544,7 @@ class MainWindow(QMainWindow):
     # ---------------------------------------------------------------- running
     def start_run(self, terminal: bool = False) -> None:
         self._in_terminal = terminal
+        self._pty = self.script.pty_box.isChecked() and not terminal
         r = self.script.report
         form = self.script.form
         if not r or not form or (self.bridge and self.bridge.running):
@@ -580,7 +589,7 @@ class MainWindow(QMainWindow):
         self.run_perms.write += [x for x in wr if x not in self.run_perms.write]
         self.run_project = sb.project_folder(Path(r.script), self.plan.cwd)
 
-        self.runner.reset(Path(r.script).name)
+        self.runner.reset(Path(r.script).name, terminal=self._pty)
         self.runner.command.setText(self.plan.preview)
         self.stack.setCurrentWidget(self.runner)
 
@@ -618,9 +627,13 @@ class MainWindow(QMainWindow):
         self.runner.console.write("─" * 60 + "\n", "setup")
 
         self.bridge = RunBridge(env.python, self.plan, parent=self,
-                                sandbox=self.run_perms, project=self.run_project)
+                                sandbox=self.run_perms, project=self.run_project,
+                                pty=self._pty, size=self.runner.term_size())
         self.bridge.output.connect(self.runner.script_output)
-        self.bridge.waiting.connect(self.runner.set_waiting)
+        if self._pty:
+            self.runner.attach_terminal(self.bridge.write, self.bridge.resize)
+        else:
+            self.bridge.waiting.connect(self.runner.set_waiting)
         self.bridge.finished.connect(self._finished)
         self.runner.set_phase("running")
         # remember what the folders looked like, so the result (new/changed files) can be shown after

@@ -190,6 +190,13 @@ class RunView(QWidget):
         self.console = Console()
         lay.addWidget(self.console, 1)
 
+        # the built-in terminal (only for terminal-mode runs)
+        from .terminal_view import TerminalView
+        self.term = TerminalView()
+        self.term.hide()
+        lay.addWidget(self.term, 3)
+        self.terminal_mode = False
+
         # input bar (only active while the script waits for typing)
         self.input_row = QWidget()
         ir = QHBoxLayout(self.input_row)
@@ -285,7 +292,12 @@ class RunView(QWidget):
         self.ansi = {"out": AnsiStream(), "err": AnsiStream()}
 
     # ---------------------------------------------------------------- states
-    def reset(self, title: str) -> None:
+    def reset(self, title: str, terminal: bool = False) -> None:
+        self.terminal_mode = terminal
+        self._detach_terminal()
+        self.term.reset()
+        self.term.live = False
+        self.term.setVisible(terminal)
         self.title.setText(title)
         self.script_name = Path(title).stem or "script"
         self.transcript = []
@@ -322,7 +334,35 @@ class RunView(QWidget):
         self.again_btn.setEnabled(not busy)
         self.back_btn.setEnabled(not busy)
 
+    # ---------------------------------------------------------------- terminal mode
+    def term_size(self) -> tuple[int, int]:
+        return self.term.cols, self.term.rows
+
+    def attach_terminal(self, write, resize) -> None:
+        """Hook the panel to a running PtyRun: keystrokes out, size changes out."""
+        self._detach_terminal()
+        self._term_links = (write, resize)
+        self.term.typed.connect(write)
+        self.term.resized.connect(resize)
+        self.term.live = True
+        resize(self.term.cols, self.term.rows)
+        self.console.setMaximumHeight(90)  # setup lines stay visible, the terminal gets the room
+        self.term.setFocus()
+
+    def _detach_terminal(self) -> None:
+        links = getattr(self, "_term_links", None)
+        if links:
+            for sig, slot in ((self.term.typed, links[0]), (self.term.resized, links[1])):
+                try:
+                    sig.disconnect(slot)
+                except (RuntimeError, TypeError):
+                    pass
+            self._term_links = None
+        self.console.setMaximumHeight(16777215)
+
     def set_waiting(self, prompt) -> None:
+        if self.terminal_mode:
+            prompt = None  # you type straight into the terminal
         on = prompt is not None
         self.input_row.setEnabled(on)
         self.input_row.setVisible(on)
@@ -350,6 +390,9 @@ class RunView(QWidget):
         self.console.write(line + "\n", "setup")
 
     def script_output(self, text: str, stream: str) -> None:
+        if self.terminal_mode:
+            self.term.feed(text)
+            return
         if stream == "err":
             text = self.errfilter.feed(text)
             if not text:
@@ -374,6 +417,8 @@ class RunView(QWidget):
 
     def script_text(self) -> str:
         """Only what the script itself printed, with progress-bar redraws collapsed."""
+        if self.terminal_mode:
+            return self.term.plain_text()
         lines = []
         for line in "".join(self.transcript).split("\n"):
             parts = [seg for seg in line.split("\r") if seg]
@@ -416,6 +461,8 @@ class RunView(QWidget):
             self.details_btn.show()
         self.set_phase("done")
         self.set_waiting(None)
+        self.term.live = False
+        self.term.update()
 
     def show_files(self, changes) -> None:
         """Results first: the files list takes the space, the log folds behind a button."""

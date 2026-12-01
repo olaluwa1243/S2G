@@ -2,7 +2,7 @@
 
 Run any Python tool without the terminal.
 
-**Status:** v0.12 ✅ installable app: pipx, AppImage, app-menu launcher with its own icon.
+**Status:** v0.14 ✅ built-in terminal for interactive tools, plus pipx/AppImage install.
 
 ## Install
 
@@ -165,6 +165,22 @@ Scripts can run inside a [bubblewrap](https://github.com/containers/bubblewrap) 
 CLI: `s2g run tool.py --sandbox --allow-net --allow-read ~/Data --allow-write ~/out` (or `--no-sandbox`).
 
 Limits: raw sockets / ARP scans and anything needing root won't work sandboxed; turn the sandbox off for those if you trust the script.
+
+## Interactive tools (built-in terminal)
+
+Some tools need a real terminal: full-screen menus (curses, Textual, urwid), prompts
+with completion (prompt_toolkit), arrow-key pickers (questionary, InquirerPy),
+their own shells (`cmd.Cmd`, `code.interact`). S2G spots these and ticks
+**Built-in terminal** on the script screen: the script then runs in a real
+pseudo-terminal inside S2G (drawn with [pyte](https://github.com/selectel/pyte)).
+
+- Click the terminal and type: arrow keys, Tab, Ctrl+C, history, menus all work
+- Ctrl+Shift+C copies, Ctrl+Shift+V pastes, mouse wheel / Shift+PgUp scroll back
+- Same environment, sandbox, Stop button and crash explanations as a normal run
+- Tick the box yourself for any tool; untick it to get the plain output view back
+
+**⧉ Open in my terminal app** runs the same command (same sandbox) in a separate
+window of your own terminal (`$TERMINAL`, else qterminal, gnome-terminal, konsole...).
 
 ## Saved apps
 
