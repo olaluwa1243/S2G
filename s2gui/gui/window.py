@@ -144,18 +144,22 @@ class HomePage(QWidget):
         self.ai_btn.clicked.connect(self._ai_settings)
         self.theme_btn = QPushButton()
         self.about_btn = QPushButton("ℹ️ About")
-        for b in (self.theme_btn, self.about_btn):
+        self.feedback_btn = QPushButton("💬 Feedback")
+        for b in (self.theme_btn, self.about_btn, self.feedback_btn):
             b.setFlat(True)
             b.setStyleSheet("color: #888; font-size: 11px;")
             b.setCursor(Qt.CursorShape.PointingHandCursor)
         self.theme_btn.setToolTip("Switch between following your system, light and dark")
         self.theme_btn.clicked.connect(self._cycle_theme)
         self.about_btn.clicked.connect(self._about)
+        self.feedback_btn.setToolTip("Report a bug, suggest an idea, or say thanks")
+        self.feedback_btn.clicked.connect(self._feedback)
         self._theme_label()
         frow.addWidget(foot)
         frow.addStretch(1)
         frow.addWidget(self.ai_btn)
         frow.addWidget(self.theme_btn)
+        frow.addWidget(self.feedback_btn)
         frow.addWidget(self.about_btn)
         lay.addLayout(frow)
         self._ai_label()
@@ -199,6 +203,10 @@ class HomePage(QWidget):
         self.latest_release = rel
         store.set_setting("update_available", rel.version if rel.newer else None)
         self.show_update(rel.version if rel.newer else None)
+
+    def _feedback(self) -> None:
+        from .feedback_dialog import FeedbackDialog
+        FeedbackDialog(self).exec()
 
     def _about(self) -> None:
         from .dialogs import AboutDialog

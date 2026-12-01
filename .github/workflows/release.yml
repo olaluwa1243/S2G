@@ -1,0 +1,54 @@
+name: Release
+
+# Push a tag like v1.3.0 and this builds the AppImage and publishes the GitHub Release.
+# Every S2G out there then sees "✨ S2G 1.3.0 is out" within a day.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-22.04   # older glibc = the AppImage runs on more distros
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Tag matches the version in pyproject.toml
+        run: |
+          want="${GITHUB_REF_NAME#v}"
+          have="$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)"
+          if [ "$want" != "$have" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME but pyproject.toml says $have. Bump the version first."
+            exit 1
+          fi
+
+      - name: Qt runtime libraries
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
+
+      - name: Tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          pip install -e ".[dev,gui]"
+          python -m pytest -q
+
+      - name: Build the AppImage
+        run: ./packaging/build_appimage.sh
+
+      - name: Release notes from CHANGELOG.md
+        run: |
+          python packaging/release_notes.py "${GITHUB_REF_NAME#v}" > notes.md
+          cat notes.md
+
+      - name: Publish the release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: S2G ${{ github.ref_name }}
+          body_path: notes.md
+          files: dist/*.AppImage
+          fail_on_unmatched_files: true

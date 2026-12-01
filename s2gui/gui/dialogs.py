@@ -60,7 +60,7 @@ class AboutDialog(QDialog):
         about = QLabel(
             "S2G reads a Python tool, builds a form for its options, installs what it needs in its own "
             "environment and runs it in a sandbox, so you never have to touch the command line."
-            f"<br><br><a href='{REPO}'>GitHub</a> · <a href='{REPO}/issues'>Report a problem</a>"
+            f"<br><br><a href='{REPO}'>GitHub</a> · <a href='mailto:oolayade@yahoo.com'>oolayade@yahoo.com</a>"
             "<br><br><span style='color:gray'>Made by Olayade Omobolarinwa</span>")
         about.setWordWrap(True)
         about.setOpenExternalLinks(True)
@@ -77,13 +77,20 @@ class AboutDialog(QDialog):
         close = QPushButton("Close")
         close.setDefault(True)
         close.clicked.connect(self.accept)
+        self.feedback_btn = QPushButton("💬 Feedback")
+        self.feedback_btn.clicked.connect(self._feedback)
         self.update_btn = QPushButton("🔄 Check for updates")
         self.update_btn.clicked.connect(self._updates)
         row.addWidget(self.copy_btn)
         row.addWidget(self.update_btn)
+        row.addWidget(self.feedback_btn)
         row.addStretch(1)
         row.addWidget(close)
         lay.addLayout(row)
+
+    def _feedback(self) -> None:
+        from .feedback_dialog import FeedbackDialog
+        FeedbackDialog(self).exec()
 
     def _updates(self) -> None:
         from .update_dialog import UpdateDialog
