@@ -2,7 +2,7 @@
 
 Run any Python tool without the terminal.
 
-**Status:** v0.14 ✅ built-in terminal for interactive tools, plus pipx/AppImage install.
+**Status:** v0.15 ✅ Help & manual window, built-in terminal for interactive tools, pipx/AppImage install.
 
 ## Install
 
@@ -165,6 +165,14 @@ Scripts can run inside a [bubblewrap](https://github.com/containers/bubblewrap) 
 CLI: `s2g run tool.py --sandbox --allow-net --allow-read ~/Data --allow-write ~/out` (or `--no-sandbox`).
 
 Limits: raw sockets / ARP scans and anything needing root won't work sandboxed; turn the sandbox off for those if you trust the script.
+
+## Help & manual
+
+**📖 Help & manual** on the script screen opens a window you can keep next to the form:
+
+- **--help**: what the tool itself prints for `--help` (argparse, optparse, click, typer). It runs in the same sandbox as a normal run, and needs no required fields filled in.
+- **📕 Manual**: the tool's real man page if it ships one (`man/tool.1`, `docs/tool.8`...) or one is installed under its name. S2G only shows it if the page actually documents this tool's options, so a script called `test.py` won't get the manual for `/usr/bin/test`. No man page? S2G writes one from the code: synopsis, every option by section, types, defaults and what's required.
+- **Find** (Ctrl+F): Enter for next, Shift+Enter for previous.
 
 ## Interactive tools (built-in terminal)
 

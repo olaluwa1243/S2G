@@ -26,6 +26,7 @@ from .sandbox_panel import SandboxPanel
 from .apps import AppsGrid, PinDialog, guess_icon, suggest_name
 from .. import sandbox as sb
 from ..runner import results as rs
+from ..runner.output import strip_ansi
 from .workers import EnvWorker, FetchWorker, RunBridge
 
 RISK = {"low": ("🟢 Low risk", "#1f6f3f"), "medium": ("🟡 Medium risk", "#7a5a12"),
@@ -271,6 +272,9 @@ class ScriptPage(QWidget):
         self.pin_btn = QPushButton("📌 Pin as app")
         self.pin_btn.setToolTip("Save this script with its current settings as an app on Home")
         top.addWidget(self.pin_btn)
+        self.help_btn = QPushButton("📖 Help && manual")
+        self.help_btn.setToolTip("Its --help output and its man page (or a manual S2G writes from the code)")
+        top.addWidget(self.help_btn)
         self.reload_btn = QPushButton("↻ Re-check")
         self.reload_btn.setToolTip("Analyze the file again (if you edited it)")
         top.addWidget(self.reload_btn)
@@ -384,6 +388,7 @@ class MainWindow(QMainWindow):
         self.script.home_btn.clicked.connect(self.go_home)
         self.script.reload_btn.clicked.connect(lambda: self.open_script(self.script.report.script))
         self.script.pin_btn.clicked.connect(self.pin_current)
+        self.script.help_btn.clicked.connect(self.show_help)
         self.home.apps.open_app.connect(self.open_app)
         self.home.apps.run_app.connect(lambda i: self.open_app(i, run=True))
         self.current_app: Optional[str] = None
@@ -540,6 +545,61 @@ class MainWindow(QMainWindow):
                 self.home.link.setText(url.toString())
                 self.fetch_link(url.toString())
                 break
+
+    # ---------------------------------------------------------------- help
+    def show_help(self) -> None:
+        """📖 window: the man page shows right away; --help needs the script's environment first."""
+        from .help_dialog import HelpDialog
+        from ..runner import manual
+        r = self.script.report
+        if not r:
+            return
+        old = getattr(self, "help_dialog", None)
+        if old is not None and old.report is r and old.isVisible():
+            old.raise_()
+            old.activateWindow()
+            return
+        dlg = self.help_dialog = HelpDialog(r, self)
+        dlg.show()
+        if not dlg.has_help:
+            return
+        if not r.can_run:
+            dlg.set_help("This script has problems that stop it from running (see ❌ on the report), "
+                         "so its --help can't be shown. The Manual tab still works.", ok=False)
+            return
+        if self.script.trust.isVisibleTo(self.script) and not self.script.trust.isChecked():
+            dlg.set_help("Getting --help means running the script. Tick \"I trust where this script came from\" "
+                         "on the script screen first (read the risks), then open Help again.\n\n"
+                         "The Manual tab works without running anything.", ok=False)
+            return
+        perms = self.script.sandbox.permissions()
+        project = sb.project_folder(Path(r.script))
+        worker = EnvWorker(r, extra=store.extra_packages(r.script), parent=dlg)
+        worker.log.connect(dlg.log)
+        worker.blocked.connect(lambda m: dlg.set_help("⛔ " + m, ok=False))
+        worker.error.connect(lambda m: dlg.set_help("Couldn't prepare the script: " + m, ok=False))
+
+        def ready(env) -> None:
+            if not env.ok:
+                dlg.set_help("Couldn't set up this script: " + env.error, ok=False)
+                return
+            try:
+                plan = manual.help_plan(r)
+            except Exception as e:  # noqa: BLE001
+                dlg.set_help(f"Couldn't build the --help command: {e}", ok=False)
+                return
+            chunks: list[str] = []
+            bridge = RunBridge(env.python, plan, timeout=30, parent=dlg,
+                               sandbox=perms, project=project)
+            bridge.output.connect(lambda t, _s: chunks.append(t))
+            bridge.finished.connect(lambda res: dlg.set_help(
+                strip_ansi("".join(chunks)), ok=res.success and not res.crash))
+            dlg._bridge = bridge  # keep it alive
+            bridge.start()
+
+        worker.done.connect(ready)
+        dlg._worker = worker
+        worker.start()
 
     # ---------------------------------------------------------------- running
     def start_run(self, terminal: bool = False) -> None:
