@@ -24,7 +24,10 @@ def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     app = QApplication.instance() or QApplication(sys.argv[:1])
     app.setApplicationName("S2G")
+    app.setDesktopFileName("s2g")  # lets the taskbar match the window to the launcher's icon
     app.setStyle("Fusion")
+    from PySide6.QtGui import QIcon
+    app.setWindowIcon(QIcon(str(ICON)))
     win = MainWindow()
     win.show()
     from ..intake import looks_like_link
@@ -38,25 +41,78 @@ def main(argv: list[str] | None = None) -> int:
     return app.exec()
 
 
+ICON = Path(__file__).resolve().parent.parent / "assets" / "s2g.svg"
+
 DESKTOP = """[Desktop Entry]
 Type=Application
 Name=S2G
 GenericName=Run Python tools
 Comment=Run any Python tool without the terminal
-Exec={exe} -m s2gui gui %f
-Icon=utilities-terminal
+Exec={exec_line} %f
+Icon=s2g
 Terminal=false
+StartupWMClass=s2g
 Categories=Development;Utility;
 MimeType=text/x-python;text/x-python3;text/x-script.python;
 """
 
 
+def _data_home() -> Path:
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+
+
+def _quote(arg: str) -> str:
+    """Quote one Exec= argument the way the desktop-entry spec wants."""
+    if not any(c in arg for c in ' \t\n"\'\\><~|&;$*?#()`'):
+        return arg
+    return '"' + arg.replace("\\", "\\\\").replace('"', '\\"').replace("`", "\\`").replace("$", "\\$") + '"'
+
+
+def launch_command() -> list[str]:
+    """How the menu entry should start S2G, wherever it was installed from.
+
+    AppImage: the .AppImage file itself (sys.executable lives in a temporary mount
+    that changes every launch). Otherwise this Python, so pipx, a venv or a dev
+    checkout all keep working without needing anything on PATH.
+    """
+    appimage = os.environ.get("APPIMAGE")
+    if appimage and Path(appimage).is_file():
+        return [appimage, "gui"]
+    return [sys.executable, "-m", "s2gui", "gui"]
+
+
+def launcher_paths() -> tuple[Path, list[Path]]:
+    data = _data_home()
+    icons = [data / "icons/hicolor/scalable/apps/s2g.svg"]
+    return data / "applications" / "s2g.desktop", icons
+
+
 def install_launcher() -> Path:
-    apps = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "applications"
-    apps.mkdir(parents=True, exist_ok=True)
-    f = apps / "s2g.desktop"
-    f.write_text(DESKTOP.format(exe=sys.executable))
-    f.chmod(0o755)
-    if shutil.which("update-desktop-database"):
+    desktop, icons = launcher_paths()
+    desktop.parent.mkdir(parents=True, exist_ok=True)
+    for i in icons:
+        i.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ICON, i)
+    desktop.write_text(DESKTOP.format(exec_line=" ".join(_quote(a) for a in launch_command())))
+    desktop.chmod(0o755)
+    _refresh(desktop.parent, icons)
+    return desktop
+
+
+def remove_launcher() -> list[Path]:
+    desktop, icons = launcher_paths()
+    gone = []
+    for f in [desktop, *icons]:
+        if f.exists():
+            f.unlink()
+            gone.append(f)
+    _refresh(desktop.parent, icons)
+    return gone
+
+
+def _refresh(apps: Path, icons: list[Path]) -> None:
+    if shutil.which("update-desktop-database") and apps.exists():
         subprocess.run(["update-desktop-database", str(apps)], capture_output=True)
-    return f
+    theme = icons[0].parents[2]  # .../icons/hicolor
+    if shutil.which("gtk-update-icon-cache") and theme.exists():
+        subprocess.run(["gtk-update-icon-cache", "-q", "-t", "-f", str(theme)], capture_output=True)

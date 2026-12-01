@@ -91,10 +91,11 @@ def _venv_python(env: Path) -> Path:
     return env / "bin" / "python"
 
 
-def _run(cmd: list[str], log: Log, timeout: int = 900) -> tuple[int, str]:
+def _run(cmd: list[str], log: Log, timeout: int = 900,
+         env: Optional[dict[str, str]] = None) -> tuple[int, str]:
     """Run a command, stream its output to log, return (code, full output)."""
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                            env={**os.environ, "PIP_DISABLE_PIP_VERSION_CHECK": "1"})
+                            env={**os.environ, "PIP_DISABLE_PIP_VERSION_CHECK": "1", **(env or {})})
     out = []
     start = time.time()
     assert proc.stdout
@@ -197,6 +198,34 @@ def check_vulnerabilities(installed: dict[str, str], log: Log,
     return vulns
 
 
+# ---------------------------------------------------------------- interpreter
+def _inside_appimage() -> Optional[Path]:
+    d = os.environ.get("APPDIR")
+    return Path(d).resolve() if d and os.environ.get("APPIMAGE") else None
+
+
+def base_python() -> tuple[str, dict[str, str]]:
+    """The interpreter new environments are built on, plus extra env vars for uv.
+
+    Normally that's the Python running S2G. Inside an AppImage it can't be: that
+    Python lives in a temporary mount that disappears when S2G closes, which
+    would leave every cached environment pointing at nothing. Use a system
+    Python of the same version instead, or let uv download its own copy (kept
+    in uv's cache, so it's a one-time thing).
+    """
+    appdir = _inside_appimage()
+    if not appdir:
+        return sys.executable, {}
+    ver = f"{sys.version_info.major}.{sys.version_info.minor}"
+    for d in os.environ.get("PATH", "").split(os.pathsep):
+        if not d or Path(d).resolve().is_relative_to(appdir):
+            continue
+        cand = Path(d) / f"python{ver}"
+        if cand.is_file() and os.access(cand, os.X_OK):
+            return str(cand), {}
+    return ver, {"UV_PYTHON_PREFERENCE": "only-managed", "UV_PYTHON_DOWNLOADS": "automatic"}
+
+
 # ---------------------------------------------------------------- main
 def build_env(report: Report, log: Log = lambda s: None, allow_typosquats: bool = False,
               check_vulns: bool = True, extra_packages: Optional[list[str]] = None) -> EnvResult:
@@ -239,9 +268,14 @@ def build_env(report: Report, log: Log = lambda s: None, allow_typosquats: bool 
         shutil.rmtree(env_path)  # half-built leftovers from a crash
     env_path.parent.mkdir(parents=True, exist_ok=True)
     log(f"📁 Creating isolated environment{' with uv' if uv else ''}...")
-    cmd = [uv, "venv", "--quiet", "--python", sys.executable, str(env_path)] if uv \
-        else [sys.executable, "-m", "venv", str(env_path)]
-    code, out = _run(cmd, log, timeout=300)
+    base, uv_env = base_python()
+    if not uv and not Path(base).is_file():
+        result.error = (f"S2G needs Python {base} on this computer to build tool environments "
+                        f"(try: sudo apt install python{base}-venv).")
+        return result
+    cmd = [uv, "venv", "--quiet", "--python", base, str(env_path)] if uv \
+        else [base, "-m", "venv", str(env_path)]
+    code, out = _run(cmd, log, timeout=300, env=uv_env)
     if code != 0 or not py.exists():
         result.error = "Couldn't create the environment: " + _short_reason(out)
         return result

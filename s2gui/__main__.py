@@ -549,7 +549,8 @@ def _main() -> None:
 
     pg = sub.add_parser("gui", help="open the S2G window")
     pg.add_argument("script", nargs="?", help="a .py file or a GitHub link")
-    sub.add_parser("install-launcher", help="add S2G to your app menu and right-click 'Open with'")
+    il = sub.add_parser("install-launcher", help="add S2G to your app menu and right-click 'Open with'")
+    il.add_argument("--remove", action="store_true", help="take S2G back out of the app menu")
 
     sub.add_parser("envs", help="list cached environments")
     sub.add_parser("apps", help="list your saved apps")
@@ -601,10 +602,15 @@ def _main() -> None:
         from .gui import main as gui_main
         sys.exit(gui_main([a.script] if a.script else []))
     elif a.cmd == "install-launcher":
-        from .gui import install_launcher
-        f = install_launcher()
-        print(f"✅ Added S2G to your app menu ({f}).")
-        print("   You can now right-click any .py file → Open With → S2G.")
+        from .gui import install_launcher, launch_command, remove_launcher
+        if a.remove:
+            gone = remove_launcher()
+            print("🧹 Removed S2G from your app menu." if gone else "S2G wasn't in your app menu.")
+        else:
+            f = install_launcher()
+            print(f"✅ Added S2G to your app menu ({f}).")
+            print(f"   It starts with: {' '.join(launch_command())}")
+            print("   You can now right-click any .py file → Open With → S2G.")
     elif a.cmd == "envs":
         for e in list_envs():
             print(e)

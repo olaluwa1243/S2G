@@ -1,0 +1,6 @@
+#!/bin/sh
+# S2G AppImage entry point. No arguments (double-click) opens the window.
+HERE="$(dirname "$(readlink -f "$0")")"
+export APPDIR="${APPDIR:-$HERE}"
+[ $# -eq 0 ] && set -- gui
+exec "$HERE/usr/python/bin/python3" -s -m s2gui "$@"

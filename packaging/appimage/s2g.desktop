@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=S2G
+GenericName=Run Python tools
+Comment=Run any Python tool without the terminal
+Exec=AppRun gui %f
+Icon=s2g
+Terminal=false
+Categories=Development;Utility;
+MimeType=text/x-python;text/x-python3;text/x-script.python;

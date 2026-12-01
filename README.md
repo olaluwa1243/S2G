@@ -2,9 +2,35 @@
 
 Run any Python tool without the terminal.
 
-**Status:** v0.9 ✅ Phase 6 done: results view, saved apps, folder scan and AI crash explanations.
+**Status:** v0.12 ✅ installable app: pipx, AppImage, app-menu launcher with its own icon.
 
-## Quick start
+## Install
+
+**AppImage (no Python setup):** grab `S2G-<version>-x86_64.AppImage`, then
+
+```bash
+chmod +x S2G-*.AppImage
+./S2G-*.AppImage                    # opens the window (double-clicking works too)
+./S2G-*.AppImage install-launcher   # add it to your app menu + right-click "Open with" on .py files
+```
+
+Build one yourself with `./packaging/build_appimage.sh` (output in `dist/`).
+It bundles a portable Python, S2G and PySide6. Environments for the tools you run
+are built on a system Python of the same version, or a copy uv downloads once,
+never on the AppImage's temporary mount.
+
+**pipx (if you already have Python):**
+
+```bash
+pipx install "./s2g[gui]"           # from a checkout
+# or straight from GitHub (private repo: use your SSH key)
+pipx install "s2gui[gui] @ git+ssh://git@github.com/olaluwa1243/S2G.git"
+s2g install-launcher                # app menu entry + icon
+```
+
+Remove the menu entry any time with `s2g install-launcher --remove`.
+
+## Develop
 
 ```bash
 cd s2g
