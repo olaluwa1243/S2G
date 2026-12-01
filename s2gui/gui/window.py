@@ -11,7 +11,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFileDialog, QHBoxLayout,
                                QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMainWindow, QMessageBox, QPushButton,
-                               QScrollArea, QSplitter, QStackedWidget, QTextBrowser,
+                               QScrollArea, QSizePolicy, QSplitter, QStackedWidget, QTextBrowser,
                                QVBoxLayout, QWidget)
 
 from .. import __version__
@@ -45,11 +45,25 @@ class HomePage(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(40, 30, 40, 30)
 
+        from PySide6.QtGui import QIcon
+        from . import ICON
+        self.top_space = QWidget()   # pushes everything to the middle while Home is still empty
+        lay.addWidget(self.top_space, 1)
+        head = QHBoxLayout()
+        logo = QLabel()
+        logo.setPixmap(QIcon(str(ICON)).pixmap(56, 56))
         title = QLabel("S2G")
         title.setStyleSheet("font-size: 42px; font-weight: 800;")
+        head.addStretch(1)
+        head.addWidget(logo)
+        head.addSpacing(8)
+        head.addWidget(title)
+        head.addStretch(1)
         sub = QLabel("Run any Python tool without the terminal.")
         sub.setStyleSheet("font-size: 16px; color: gray;")
-        lay.addWidget(title, alignment=Qt.AlignmentFlag.AlignHCenter)
+        for w_ in (title, sub):
+            w_.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        lay.addLayout(head)
         lay.addWidget(sub, alignment=Qt.AlignmentFlag.AlignHCenter)
         lay.addSpacing(20)
 
@@ -92,6 +106,7 @@ class HomePage(QWidget):
         self.fetch_status = QLabel("Downloads are checked before anything runs.")
         self.fetch_status.setStyleSheet("color: gray; font-size: 12px; padding: 4px;")
         self.fetch_status.setWordWrap(True)
+        self.fetch_status.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         lay.addWidget(self.fetch_status)
         lay.addSpacing(10)
 
@@ -106,8 +121,11 @@ class HomePage(QWidget):
         self.recent_label.setStyleSheet("font-weight: bold;")
         lay.addWidget(self.recent_label)
         self.recent = QListWidget()
+        self.recent.setStyleSheet("QListWidget::item { padding: 6px 4px; }")
         self.recent.itemActivated.connect(lambda it: self.open_cb(it.data(Qt.ItemDataRole.UserRole)))
         lay.addWidget(self.recent, 1)
+        self.bottom_space = QWidget()
+        lay.addWidget(self.bottom_space, 1)
         ok, why = sb.availability()
         frow = QHBoxLayout()
         foot = QLabel(f"v{__version__}  ·  " + ("🛡️ sandbox ready (bubblewrap)" if ok else f"⚠️ no sandbox: {why}"))
@@ -117,11 +135,37 @@ class HomePage(QWidget):
         self.ai_btn.setStyleSheet("color: #888; font-size: 11px;")
         self.ai_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.ai_btn.clicked.connect(self._ai_settings)
+        self.theme_btn = QPushButton()
+        self.about_btn = QPushButton("ℹ️ About")
+        for b in (self.theme_btn, self.about_btn):
+            b.setFlat(True)
+            b.setStyleSheet("color: #888; font-size: 11px;")
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.theme_btn.setToolTip("Switch between following your system, light and dark")
+        self.theme_btn.clicked.connect(self._cycle_theme)
+        self.about_btn.clicked.connect(self._about)
+        self._theme_label()
         frow.addWidget(foot)
         frow.addStretch(1)
         frow.addWidget(self.ai_btn)
+        frow.addWidget(self.theme_btn)
+        frow.addWidget(self.about_btn)
         lay.addLayout(frow)
         self._ai_label()
+
+    def _theme_label(self) -> None:
+        from . import theme
+        self.theme_btn.setText(theme.LABELS[theme.current()])
+
+    def _cycle_theme(self) -> None:
+        from PySide6.QtWidgets import QApplication
+        from . import theme
+        theme.cycle(QApplication.instance())
+        self._theme_label()
+
+    def _about(self) -> None:
+        from .dialogs import AboutDialog
+        AboutDialog(self).exec()
 
     def _ai_label(self) -> None:
         from .. import ai
@@ -140,10 +184,13 @@ class HomePage(QWidget):
         items = store.recent()
         self.recent_label.setVisible(bool(items))
         self.recent.setVisible(bool(items))
+        empty = not items and not store.apps()
+        self.top_space.setVisible(empty)
+        self.bottom_space.setVisible(empty)
         for p in items:
             origin = origin_of(Path(p)) if Path(p).exists() else None
             where = f"from {origin.get('title', origin.get('url'))}" if origin else str(Path(p).parent)
-            it = QListWidgetItem(f"{Path(p).name}    —    {where}")
+            it = QListWidgetItem(f"{Path(p).name}   ·   {where}")
             it.setData(Qt.ItemDataRole.UserRole, p)
             self.recent.addItem(it)
 

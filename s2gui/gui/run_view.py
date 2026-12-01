@@ -269,7 +269,7 @@ class RunView(QWidget):
         self.save_btn.clicked.connect(self._save_dialog)
         self.stop_btn = QPushButton("■ Stop")
         self.stop_btn.setStyleSheet("QPushButton { background: #d9534f; color: white; padding: 6px 18px; }"
-                                    "QPushButton:disabled { background: #888; }")
+                                    "QPushButton:disabled { background: rgba(128,128,128,0.25); color: rgba(128,128,128,0.8); }")
         self.stop_btn.clicked.connect(self.stop_clicked.emit)
         self.again_btn = QPushButton("▶ Run again")
         self.again_btn.clicked.connect(self.again_clicked.emit)

@@ -2,7 +2,7 @@
 
 Run any Python tool without the terminal.
 
-**Status:** v0.15 ✅ Help & manual window, built-in terminal for interactive tools, pipx/AppImage install.
+**Status:** v1.0 ✅ dark mode, first-run welcome, Help & manual, built-in terminal for interactive tools, pipx/AppImage install.
 
 ## Install
 
@@ -165,6 +165,12 @@ Scripts can run inside a [bubblewrap](https://github.com/containers/bubblewrap) 
 CLI: `s2g run tool.py --sandbox --allow-net --allow-read ~/Data --allow-write ~/out` (or `--no-sandbox`).
 
 Limits: raw sockets / ARP scans and anything needing root won't work sandboxed; turn the sandbox off for those if you trust the script.
+
+## Look & feel
+
+- **🌙 Dark mode**: the footer on Home switches between *system* (follows your desktop), *light* and *dark*. Your pick is remembered.
+- **First launch** shows a short welcome: how S2G works in 4 steps, a theme picker and an "Add S2G to my app menu" box. It only shows once.
+- **ℹ️ About** (Home footer) has the version, links and a **Copy system info** button for bug reports.
 
 ## Help & manual
 

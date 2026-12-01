@@ -31,11 +31,16 @@ def main(argv: list[str] | None = None) -> int:
     app = QApplication.instance() or QApplication(sys.argv[:1])
     app.setApplicationName("S2G")
     app.setDesktopFileName("s2g")  # lets the taskbar match the window to the launcher's icon
-    app.setStyle("Fusion")
     from PySide6.QtGui import QIcon
+    from . import theme
+    theme.apply(app)
+    theme.follow_system(app)
     app.setWindowIcon(QIcon(str(ICON)))
     win = MainWindow()
     win.show()
+    from .dialogs import WelcomeDialog, should_welcome
+    if should_welcome() and not os.environ.get("S2G_NO_WELCOME"):
+        WelcomeDialog(win).exec()
     from ..intake import looks_like_link
     files = [a for a in argv if a.endswith((".py", ".pyw")) and Path(a).exists()]
     links = [a for a in argv if not Path(a).exists() and looks_like_link(a)]

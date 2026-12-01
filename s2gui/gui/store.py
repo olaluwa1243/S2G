@@ -128,3 +128,14 @@ def move_app(app_id: str, step: int) -> None:
     j = max(0, min(len(lst) - 1, i + step))
     lst.insert(j, lst.pop(i))
     _save(st)
+
+
+def setting(key: str, default: Any = None) -> Any:
+    """App-wide preferences (theme, first-run done...)."""
+    return _load().get("settings", {}).get(key, default)
+
+
+def set_setting(key: str, value: Any) -> None:
+    state = _load()
+    state.setdefault("settings", {})[key] = value
+    _save(state)
