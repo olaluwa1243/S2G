@@ -257,8 +257,8 @@ def _argparse(tree: ast.AST, aliases) -> list[InputField]:
         nargs = literal(kwarg(node, "nargs"))
         required = bool(literal(kwarg(node, "required"))) or (positional and nargs not in ("?", "*"))
 
-        if action in ("help", "version"):
-            continue
+        if action in ("help", "version") or _suppressed(kwarg(node, "help"), aliases):
+            continue  # help=SUPPRESS: hidden/dev-only, the tool doesn't show it either
         type_node = kwarg(node, "type")
         if action in ("store_true", "store_false"):
             vtype = "bool"
@@ -295,6 +295,17 @@ def _argparse(tree: ast.AST, aliases) -> list[InputField]:
             pos += 1
     fields.sort(key=lambda f: f.line or 0)  # ast.walk isn't source order once groups nest
     return _collapse_flag_groups(fields, {g: r for g, r in groups.values()})
+
+
+def _suppressed(node: Optional[ast.AST], aliases) -> bool:
+    """help=SUPPRESS / argparse.SUPPRESS / optparse.SUPPRESS_HELP (also when imported under an alias)."""
+    if node is None:
+        return False
+    name = node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute) else None
+    if name in ("SUPPRESS", "SUPPRESS_HELP"):
+        return True
+    full = resolve(node, aliases) or ""
+    return full.endswith((".SUPPRESS", ".SUPPRESS_HELP")) or full in ("SUPPRESS", "SUPPRESS_HELP")
 
 
 def _sections(tree: ast.AST, maker: str) -> dict[str, str]:
@@ -341,7 +352,7 @@ def _optparse(tree: ast.AST, aliases) -> list[InputField]:
         if action in ("help", "version", "callback"):
             continue
         help_text = literal(kwarg(node, "help")) or ""
-        if help_text == "SUPPRESS_HELP" or (resolve(kwarg(node, "help"), aliases) or "").endswith("SUPPRESS_HELP"):
+        if help_text == "SUPPRESS_HELP" or _suppressed(kwarg(node, "help"), aliases):
             continue
         default = literal(kwarg(node, "default"))
         choices = choice_values(kwarg(node, "choices"), tree)
