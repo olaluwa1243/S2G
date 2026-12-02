@@ -11,8 +11,7 @@ installs what it needs and runs it in a sandbox. No command line, no setup.
 
 [**⬇ Download for Windows**](https://github.com/olaluwa1243/S2G/releases/latest/download/S2G-windows-x64-setup.exe) · [**⬇ Download for Linux**](https://github.com/olaluwa1243/S2G/releases/latest/download/S2G-x86_64.AppImage) · [Install help](#install) · [What's new](CHANGELOG.md) · [Send feedback](mailto:oolayade@yahoo.com)
 
-<a href="https://youtu.be/YOUR_LINK"><img src="docs/images/s2g-demo.gif" width="820" alt="S2G demo: paste a link, pick a tool from the shelf, build a form in the Workshop, run it and save the results"></a>
-<br><sub>▶ <a href="https://youtu.be/YOUR_LINK">Watch the full video</a></sub>
+<img src="docs/images/s2g-demo.gif" width="820" alt="S2G opening a duplicate-file finder, filling in the folder and running it">
 
 </div>
 
