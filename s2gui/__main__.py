@@ -512,7 +512,11 @@ def cmd_run(a: argparse.Namespace) -> int:
         print(f"🛡️  Blocked by the sandbox: {b.message}")
         print(f"   If you trust it, run again with {flag}")
     else:
-        print(f"💥 Crashed (exit code {result.exit_code}) after {result.seconds:.1f}s")
+        if getattr(report, "runtime", "python") == "python":
+            print(f"💥 Crashed (exit code {result.exit_code}) after {result.seconds:.1f}s")
+        else:
+            print(f"⚠️  The program exited with code {result.exit_code} after {result.seconds:.1f}s "
+                  "(often just a usage message, check the output above)")
         if result.crash:
             c = result.crash
             from .analyzer.deps import _local_modules

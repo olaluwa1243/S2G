@@ -164,10 +164,19 @@ class UpdateDialog(QDialog):
         elif kind == "appimage":
             self.detail.setText(self.detail.text() + " Download the new AppImage from the release page.")
         elif kind == "windows":
-            self.install_btn.setText("⬇ Download the new installer")
+            self.install_btn.setText("⬇ Update now")
             self.install_btn.show()
-            self.detail.setText(self.detail.text() + " Download the installer and run it. It updates S2G "
-                                "in place, and your apps and settings stay.")
+            self.detail.setText(self.detail.text() + " One click: S2G downloads the installer, closes, "
+                                "updates itself and opens again. Your apps and settings stay.")
+        elif kind in ("pipx", "pip") and updates.upgrade_argv(kind):
+            self.install_btn.setText("⬇ Update now")
+            self.install_btn.show()
+            self.detail.setText(self.detail.text() + " One click: S2G updates itself, then you restart it. "
+                                "Your apps and settings stay.")
+            how = {"pipx": "Or in a terminal:", "pip": "Or in a terminal:"}[kind]
+            self.how.setText(how)
+            self.cmd.setText(updates.update_command(kind))
+            self._show_cmd(True)
         else:
             how = {"git": "You're running from a source checkout. Update it with:",
                    "pipx": "You installed with pipx. Update with:",
@@ -188,10 +197,23 @@ class UpdateDialog(QDialog):
     # ------------------------------------------------------------------ AppImage install
     def _install(self) -> None:
         rel = self.release
-        if rel and updates.install_kind() == "windows":
-            from PySide6.QtCore import QUrl
-            from PySide6.QtGui import QDesktopServices
-            QDesktopServices.openUrl(QUrl(rel.windows_url or rel.url))
+        kind = updates.install_kind()
+        if rel and kind == "windows":
+            self._install_windows(rel)
+            return
+        if rel and kind in ("pipx", "pip"):
+            self.install_btn.setEnabled(False)
+            self.again_btn.setEnabled(False)
+            self.progress.setMaximum(0)
+            self.progress.show()
+            self.headline.setText(f"Updating to S2G {rel.version}…")
+
+            def run_pip():
+                try:
+                    self.installed.emit(updates.run_upgrade(kind))
+                except Exception as e:  # noqa: BLE001
+                    self.installed.emit(e)
+            threading.Thread(target=run_pip, daemon=True).start()
             return
         target = Path(os.environ.get("APPIMAGE", ""))
         if not rel or not rel.appimage_url or not target.is_file():
@@ -211,6 +233,38 @@ class UpdateDialog(QDialog):
                 self.installed.emit(e)
         threading.Thread(target=work, daemon=True).start()
 
+    def _install_windows(self, rel) -> None:
+        """Download the installer, hand over to a helper script, quit. Falls back to the download page."""
+        if not rel.windows_url:
+            QDesktopServices.openUrl(QUrl(rel.url))
+            return
+        self.install_btn.setEnabled(False)
+        self.again_btn.setEnabled(False)
+        self.progress.setValue(0)
+        self.progress.show()
+        self.headline.setText(f"Downloading S2G {rel.version}…")
+
+        def work():
+            try:
+                self.installed.emit(updates.download_installer(
+                    rel.windows_url, progress=lambda d, t: self.progressed.emit(d, t)))
+            except Exception as e:  # noqa: BLE001
+                self.installed.emit(e)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _windows_handoff(self, installer: Path) -> None:
+        try:
+            updates.launch_windows_update(installer)
+        except Exception as e:  # noqa: BLE001
+            self.install_btn.setEnabled(True)
+            self.headline.setText("S2G couldn't start the update")
+            self.detail.setText(f"{e}<br><br>Opening the download page instead, run the installer from there.")
+            QDesktopServices.openUrl(QUrl(self.release.windows_url or self.release.url))
+            return
+        store.set_setting("update_available", None)
+        from PySide6.QtWidgets import QApplication
+        QApplication.instance().quit()
+
     def _on_progress(self, done: int, total: int) -> None:
         if total:
             self.progress.setMaximum(total)
@@ -225,7 +279,14 @@ class UpdateDialog(QDialog):
         if isinstance(result, Exception):
             self.install_btn.setEnabled(True)
             self.headline.setText("The update didn't install")
-            self.detail.setText(str(result))
+            self.detail.setText(str(result).replace("\n", "<br>"))
+            if updates.install_kind() == "windows" and self.release:
+                self.detail.setText(self.detail.text() + "<br><br>You can also download the installer "
+                                    "from the release page and run it.")
+            return
+        if updates.install_kind() == "windows" and isinstance(result, Path):
+            self.headline.setText("Installing… S2G will close and reopen")
+            self._windows_handoff(result)
             return
         self.install_btn.hide()
         self.restart_btn.show()

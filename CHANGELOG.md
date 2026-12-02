@@ -3,6 +3,13 @@
 What's new in each version. The section for a version becomes its GitHub Release notes,
 and that's what S2G shows people in **🔄 Check for updates**, so write it for users.
 
+## 1.4.2
+
+- 🔄 **An Update button on the home screen**, bottom row. It turns green and says "Update to X" when a new version is out.
+- ⬇️ **One-click updates** for pipx and pip installs: S2G updates itself, then you press Restart.
+- 🪟 **Windows one-click update** (new, tested on CI only so far): S2G downloads the installer, closes, updates and opens again. If anything goes wrong it opens the download page instead.
+- 🗣️ A program that exits with an error (often just a usage message) now says "The program exited with an error" instead of "Crashed". Python scripts still say crashed.
+
 ## 1.4.1
 
 - 🏷️ Programs with only short options (like ffuf's `-u`, `-w`, `-mc`) now get readable labels such as "Target URL (-u)", instead of "U" and "W".

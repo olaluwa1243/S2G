@@ -1,6 +1,6 @@
 [project]
 name = "s2gui"
-version = "1.4.1"
+version = "1.4.2"
 description = "S2G (Script to GUI): run any Python tool without the terminal"
 readme = "README.md"
 authors = [{ name = "Olayade Omobolarinwa" }]

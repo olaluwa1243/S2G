@@ -145,8 +145,11 @@ class HomePage(QWidget):
         self.ai_btn.clicked.connect(self._ai_settings)
         self.theme_btn = QPushButton()
         self.about_btn = QPushButton("ℹ️ About")
+        self.update_btn = QPushButton("🔄 Update")
+        self.update_btn.setToolTip("Check for a new version of S2G")
+        self.update_btn.clicked.connect(self._open_updates)
         self.feedback_btn = QPushButton("💬 Feedback")
-        for b in (self.theme_btn, self.about_btn, self.feedback_btn):
+        for b in (self.theme_btn, self.about_btn, self.feedback_btn, self.update_btn):
             b.setFlat(True)
             b.setStyleSheet("color: #888; font-size: 11px;")
             b.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -159,6 +162,7 @@ class HomePage(QWidget):
         frow.addWidget(foot)
         frow.addStretch(1)
         frow.addWidget(self.ai_btn)
+        frow.addWidget(self.update_btn)
         frow.addWidget(self.theme_btn)
         frow.addWidget(self.feedback_btn)
         frow.addWidget(self.about_btn)
@@ -181,8 +185,12 @@ class HomePage(QWidget):
         if version and updates.is_newer(version):
             self.update_banner.setText(f"✨ S2G {version} is out · see what's new")
             self.update_banner.show()
+            self.update_btn.setText(f"🔄 Update to {version}")
+            self.update_btn.setStyleSheet("color: #3fb950; font-size: 11px; font-weight: bold;")
         else:
             self.update_banner.hide()
+            self.update_btn.setText("🔄 Update")
+            self.update_btn.setStyleSheet("color: #888; font-size: 11px;")
 
     def _open_updates(self) -> None:
         from .update_dialog import UpdateDialog
@@ -908,7 +916,14 @@ class MainWindow(QMainWindow):
                 body = f"The script exited with code {res.exit_code}."
             if notes:
                 body += "<br><br>" + notes
-            self.runner.show_result("bad", "💥 The script crashed", body, details)
+            if self.script.report.runtime == "python":
+                self.runner.show_result("bad", "💥 The script crashed", body, details)
+            else:
+                body = (f"The program stopped with exit code {res.exit_code}. That's often just it "
+                        "telling you an option is missing or wrong, so check the output below.")
+                if notes:
+                    body += "<br><br>" + notes
+                self.runner.show_result("warn", "⚠️ The program exited with an error", body, details)
             self.last_result = res
             self.runner.offer_explain()
         self._record_app_run(res, head)

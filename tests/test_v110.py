@@ -188,6 +188,7 @@ def test_home_banner_and_daily_check(qapp, home, monkeypatch):
     assert "9.9.0" in w.home.update_banner.text() and store.setting("update_available") == "9.9.0"
     w.home.check_updates_quietly()                                 # checked today already: no second call
     assert len(calls) == 1 and w.home.update_banner.isVisible()
+    assert "9.9.0" in w.home.update_btn.text()      # the footer button says it too
     store.set_setting("auto_update_check", False)                  # turned off: banner stays away
     store.set_setting("last_update_check", 0)
     w.home.update_banner.hide()

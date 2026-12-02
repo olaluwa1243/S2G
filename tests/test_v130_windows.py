@@ -129,3 +129,66 @@ def test_analyze_survives_a_cp1252_console(tmp_path):
     env = {**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"}
     r = subprocess.run([sys.executable, "-m", "s2gui", "analyze", str(script)], capture_output=True, env=env)
     assert r.returncode == 0, r.stderr.decode(errors="replace")[-400:]
+
+
+# ---- 1.4.2: one-click updates
+def test_upgrade_argv_per_install():
+    assert updates.upgrade_argv("pipx") == ["pipx", "upgrade", "s2gui"]
+    a = updates.upgrade_argv("pip")
+    assert a[1:4] == ["-m", "pip", "install"] and a[-1] == updates.PIP_SPEC
+    assert updates.upgrade_argv("git") is None and updates.upgrade_argv("appimage") is None
+
+
+def test_run_upgrade_ok_and_failure():
+    class R:
+        def __init__(self, code, out="", err=""):
+            self.returncode, self.stdout, self.stderr = code, out, err
+    assert updates.run_upgrade("pipx", runner=lambda *a, **k: R(0, "a\nupgraded s2gui\n")) == "upgraded s2gui"
+    with pytest.raises(updates.UpdateError, match="failed: boom"):
+        updates.run_upgrade("pipx", runner=lambda *a, **k: R(1, "", "boom"))
+
+    def missing(*a, **k):
+        raise FileNotFoundError("pipx")
+    with pytest.raises(updates.UpdateError, match="pipx upgrade s2gui"):
+        updates.run_upgrade("pipx", runner=missing)
+    with pytest.raises(updates.UpdateError):
+        updates.run_upgrade("git")
+
+
+class _Resp:
+    def __init__(self, data):
+        self.data, self.headers = data, {"Content-Length": str(len(data))}
+        self.pos = 0
+
+    def read(self, n):
+        c = self.data[self.pos:self.pos + n]
+        self.pos += n
+        return c
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def test_download_installer_checks(tmp_path):
+    good = b"MZ" + b"\0" * 1_200_000
+    p = updates.download_installer("https://github.com/o/r/x.exe", opener=lambda req, timeout: _Resp(good),
+                                   dest_dir=tmp_path)
+    assert p.read_bytes() == good
+    with pytest.raises(updates.UpdateError, match="outside GitHub"):
+        updates.download_installer("https://evil.example/x.exe", dest_dir=tmp_path)
+    with pytest.raises(updates.UpdateError, match="isn't a Windows installer"):
+        updates.download_installer("https://github.com/o/r/x.exe", dest_dir=tmp_path,
+                                   opener=lambda req, timeout: _Resp(b"PK" + b"\0" * 1_200_000))
+    with pytest.raises(updates.UpdateError, match="incomplete"):
+        updates.download_installer("https://github.com/o/r/x.exe", dest_dir=tmp_path,
+                                   opener=lambda req, timeout: _Resp(b"MZ123"))
+    assert not (tmp_path / "S2G-setup.exe").exists()
+
+
+def test_installer_script_waits_installs_relaunches():
+    bat = updates.installer_script(Path("C:/t/S2G-setup.exe"), Path("C:/a/python/pythonw.exe"), 4242)
+    assert "4242" in bat and bat.index("tasklist") < bat.index("/SILENT") < bat.index("-m s2gui gui")
+    assert "\r\n" in bat
