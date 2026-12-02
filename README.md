@@ -26,6 +26,7 @@ S2G does all of that for you and gives the tool a proper window.
 | | |
 |---|---|
 | 🧰 **Not only Python** (1.4) | Go, Rust, Node.js, Java and PHP command line tools get the same form, built from the tool's own `--help`. Paste a link to a project like [ffuf](https://github.com/ffuf/ffuf) and S2G downloads its ready-made release for your computer, no Go needed. |
+| 🛠️ **Workshop** (1.5) | Write your own script and watch its form appear as you type. Start from a template, follow the live hints, press **Try it**. |
 | 📝 **A form for every tool** | Reads argparse, optparse, click, typer, `sys.argv` and `input()` questions. Files get file pickers, choices get dropdowns, and big tools like sqlmap get collapsible sections and a search box. |
 | 📦 **Installs what it needs** | Each tool gets its own isolated environment, built automatically with [uv](https://github.com/astral-sh/uv). Your system Python stays clean. |
 | 🛡️ **Sandboxed** | Tools run inside [bubblewrap](https://github.com/containers/bubblewrap): they only see their own folder and the files you pick, with no internet unless you allow it. |

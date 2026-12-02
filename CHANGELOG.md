@@ -3,6 +3,13 @@
 What's new in each version. The section for a version becomes its GitHub Release notes,
 and that's what S2G shows people in **🔄 Check for updates**, so write it for users.
 
+## 1.5.0
+
+- 🛠️ **Workshop**: write your own Python script and watch its form appear as you type. Start from a template (argparse, click, typer or plain questions), fix what the hints point out, then press **▶ Try it** to run it like any other tool.
+- 💡 Live hints tell you what to fix: bugs with line numbers, options with no description, an empty form, and what each piece of code turns into (the "What makes what" cheat sheet).
+- ✏️ New **Edit in Workshop** button on any Python script, so you can tweak it and see the form change.
+- 🧪 Your Workshop scripts are saved in your S2G folder and never overwritten.
+
 ## 1.4.3
 
 - 🔗 Download links on the project page now always point at the newest version, one click, no hunting through files.

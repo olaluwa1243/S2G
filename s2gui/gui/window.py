@@ -92,6 +92,12 @@ class HomePage(QWidget):
         drop_row.addStretch(1)
         drop_row.addWidget(drop)
         drop_row.addWidget(self.scan_btn)
+        self.workshop_btn = QPushButton("🛠️ Workshop")
+        self.workshop_btn.setFlat(True)
+        self.workshop_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.workshop_btn.setStyleSheet("color: #3fb950; padding: 8px;")
+        self.workshop_btn.setToolTip("Write your own script and watch its form appear as you type")
+        drop_row.addWidget(self.workshop_btn)
         drop_row.addStretch(1)
         lay.addLayout(drop_row)
 
@@ -379,6 +385,9 @@ class ScriptPage(QWidget):
         self.reload_btn = QPushButton("↻ Re-check")
         self.reload_btn.setToolTip("Analyze the file again (if you edited it)")
         top.addWidget(self.reload_btn)
+        self.edit_btn = QPushButton("🛠️ Edit in Workshop")
+        self.edit_btn.setToolTip("Open this script in the Workshop and see the form change as you edit")
+        top.addWidget(self.edit_btn)
         lay.addLayout(top)
         self.origin = QLabel()
         self.origin.setWordWrap(True)
@@ -484,8 +493,14 @@ class MainWindow(QMainWindow):
         self.fetcher: Optional[FetchWorker] = None
         self.script = ScriptPage()
         self.runner = RunView()
-        for w in (self.home, self.script, self.runner):
+        from .workshop import WorkshopPage
+        self.workshop = WorkshopPage()
+        for w in (self.home, self.script, self.runner, self.workshop):
             self.stack.addWidget(w)
+        self.home.workshop_btn.clicked.connect(lambda: self.open_workshop())
+        self.script.edit_btn.clicked.connect(self._edit_current)
+        self.workshop.home_btn.clicked.connect(self._leave_workshop)
+        self.workshop.try_it.connect(self.open_script)
 
         self.script.home_btn.clicked.connect(self.go_home)
         self.script.reload_btn.clicked.connect(lambda: self.open_script(self.script.report.script))
@@ -516,6 +531,21 @@ class MainWindow(QMainWindow):
         self.home.refresh()
         self.stack.setCurrentWidget(self.home)
 
+    def open_workshop(self, path: Optional[str] = None) -> None:
+        if path:
+            self.workshop.open_file(path)
+        elif not self.workshop.editor.toPlainText().strip():
+            self.workshop.new_from_template(self.workshop.template_box.currentText())
+        self.stack.setCurrentWidget(self.workshop)
+
+    def _edit_current(self) -> None:
+        if self.script.report is not None:
+            self.open_workshop(str(self.script.report.script))
+
+    def _leave_workshop(self) -> None:
+        if self.workshop.leave():
+            self.go_home()
+
     def scan_folder(self, folder: str) -> "ScanDialog":
         from .scan_dialog import ScanDialog
         d = ScanDialog(folder, self)
@@ -542,6 +572,7 @@ class MainWindow(QMainWindow):
         if not any(a["id"] == self.current_app for a in mine):
             self.current_app = mine[0]["id"] if len(mine) == 1 else None
         self._update_pin()
+        self.script.edit_btn.setVisible(report.runtime == "python")
         self.stack.setCurrentWidget(self.script)
 
     # ---------------------------------------------------------------- saved apps
