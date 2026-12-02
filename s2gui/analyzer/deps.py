@@ -257,6 +257,11 @@ def _local_file(dotted: str, bases: list[Path]) -> Path | None:
     return None
 
 
+def _is_dunder(name: str) -> bool:
+    """__version__, __all__, __main__...: names Python defines, never pip packages."""
+    return len(name) > 4 and name.startswith("__") and name.endswith("__")
+
+
 def _imports_of_local_files(tree: ast.Module, script: Path, local: set[str], limit: int = 40) -> dict[str, str]:
     """Third-party imports used by the project's own modules the script pulls in.
 
@@ -271,6 +276,7 @@ def _imports_of_local_files(tree: ast.Module, script: Path, local: set[str], lim
     while queue and len(seen) <= limit:
         t, here = queue.pop(0)
         wanted: list[str] = []
+        sibling: list[Path] = []
         for node in ast.walk(t):
             if isinstance(node, (ast.Import, ast.ImportFrom)) and _other_os_only(node):
                 continue
@@ -288,13 +294,30 @@ def _imports_of_local_files(tree: ast.Module, script: Path, local: set[str], lim
                         base = node.module
                 names = [base] + [f"{base}.{a.name}" for a in node.names]
             elif isinstance(node, ast.ImportFrom) and node.level:
-                names = [a.name for a in node.names]
+                # `from . import utils` / `from . import __version__`: a sibling module of this
+                # file, or just a name defined in the package. Never a pip package.
+                pkg = here.parent
+                for _ in range(node.level - 1):
+                    pkg = pkg.parent
+                for a in node.names:
+                    for cand in (pkg / f"{a.name}.py", pkg / a.name / "__init__.py"):
+                        if cand.is_file():
+                            sibling.append(cand.resolve())
+                            break
+                continue
             else:
                 continue
             wanted.extend(names)
+        for f in sibling:
+            if f not in seen:
+                seen.add(f)
+                try:
+                    queue.append((ast.parse(f.read_text(errors="ignore")), f))
+                except (SyntaxError, ValueError, OSError):
+                    continue
         for dotted in wanted:
             top = dotted.split(".")[0]
-            if top in stdlib or top in PY2_STDLIB:
+            if top in stdlib or top in PY2_STDLIB or _is_dunder(top):
                 continue
             f = _local_file(dotted, bases) if top in local or any((b / top).exists() or (b / f"{top}.py").exists()
                                                                   for b in bases) else None
@@ -324,9 +347,11 @@ def detect(tree: ast.Module, script: Path) -> tuple[list[Dependency], list[str],
             continue  # only needed on Windows/macOS
         if isinstance(node, ast.Import):
             for a in node.names:
-                roots[a.name] = None
+                if not _is_dunder(a.name.split(".")[0]) or a.name.split(".")[0] in stdlib:
+                    roots[a.name] = None
         elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
-            roots[node.module] = None
+            if not _is_dunder(node.module.split(".")[0]) or node.module.split(".")[0] in stdlib:
+                roots[node.module] = None
 
     direct = set(roots)
     via: dict[str, str] = {}

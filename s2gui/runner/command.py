@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
 
+from ..analyzer.commands import active_paths, child_path, is_active
 from ..analyzer.report import InputField, Report
 
 
@@ -138,7 +139,9 @@ def build_plan(report: Report, values: dict[str, Any], workdir: Optional[Path] =
     """values: {field.name: value}. Missing optional fields fall back to the script's defaults."""
     script = Path(report.script).resolve()
     values = expand_home(report, values)
-    missing = [f for f in report.inputs
+    active = active_paths(report.inputs, values)   # subcommands the user picked ("scan", "remote add")
+    live = [f for f in report.inputs if is_active(f, active)]
+    missing = [f for f in live
                if f.required and f.source != "input()" and _coerce(f, values.get(f.name)) is None
                and f.default is None]
     if missing:
@@ -152,7 +155,7 @@ def build_plan(report: Report, values: dict[str, Any], workdir: Optional[Path] =
     notes: list[str] = []
 
     by_group: dict[str, list[InputField]] = {}
-    for f in report.inputs:
+    for f in live:
         if f.group and f.value_type != "flagchoice" and _filled(f, values.get(f.name)):
             by_group.setdefault(f.group, []).append(f)
     for members in by_group.values():
@@ -160,8 +163,12 @@ def build_plan(report: Report, values: dict[str, Any], workdir: Optional[Path] =
             names = ", ".join(f'"{m.label}"' for m in members)
             raise ValueError(f"The script only accepts one of {names}. Clear all but one.")
 
-    for f in report.inputs:
+    buckets: dict[str, tuple[list, list]] = {"": (positionals, flags)}   # per subcommand: (positionals, flags)
+    for f in live:
         raw = values.get(f.name)
+        if f.selector:
+            continue  # the chosen command word is added below, between its parent's options and its own
+        ps, fl = buckets.setdefault(f.command or "", ([], []))
         try:
             v = _coerce(f, raw)
         except (TypeError, ValueError):
@@ -191,28 +198,28 @@ def build_plan(report: Report, values: dict[str, Any], workdir: Optional[Path] =
             flag = (f.flag_map or {}).get(v)
             if flag is None:
                 raise ValueError(f'"{f.label}": {v!r} isn\'t one of the options')
-            flags.append(flag)
+            fl.append(flag)
             continue
 
         if f.flag is None:  # positional (argparse/click/typer/sys.argv)
-            positionals.append((f.position or 0, _as_list(v) if f.multiple else [str(v)]))
+            ps.append((f.position or 0, _as_list(v) if f.multiple else [str(v)]))
             continue
 
         if f.value_type == "bool":
             if f.source == "typer":
-                flags.append(f.flag if v else "--no-" + f.flag[2:])
+                fl.append(f.flag if v else "--no-" + f.flag[2:])
             elif v != bool(f.default):  # store_true default False -> pass when True; store_false inverse
-                flags.append(f.flag)
+                fl.append(f.flag)
             continue
 
         if f.repeat:  # action="append": -u a -u b
             for item in _as_list(v):
-                flags += [f.flag, item]
+                fl += [f.flag, item]
         elif f.multiple:
-            flags.append(f.flag)
-            flags += _as_list(v)
+            fl.append(f.flag)
+            fl += _as_list(v)
         else:
-            flags += [f.flag, str(v)]
+            fl += [f.flag, str(v)]
 
     native_tool = getattr(report, "runtime", "python") != "python"
     if native_tool:
@@ -230,7 +237,16 @@ def build_plan(report: Report, values: dict[str, Any], workdir: Optional[Path] =
         return Plan(script=script, args=args, answers=[], cwd=script.parent,
                     preview=" ".join(shlex.quote(x) for x in [*face, *shown_args]),
                     notes=notes, launcher=launcher)
-    args = [a for _, vals in sorted(positionals, key=lambda p: p[0]) for a in vals] + flags
+    def assemble(path: str) -> list[str]:
+        ps, fl = buckets.get(path, ([], []))
+        out = [a for _, vals in sorted(ps, key=lambda p: p[0]) for a in vals] + fl
+        for sel in (f for f in live if f.selector and (f.command or "") == path):
+            picked = _coerce(sel, values.get(sel.name))
+            if picked is not None:   # `tool [its options] scan [scan's options]`
+                out += [str(picked)] + assemble(child_path(path, str(picked)))
+        return out
+
+    args = assemble("")
 
     pkg = package_mode(script)
     run_script = script

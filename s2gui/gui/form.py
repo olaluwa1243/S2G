@@ -10,6 +10,7 @@ from PySide6.QtGui import QDoubleValidator, QIntValidator
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFormLayout, QGroupBox,
                                QHBoxLayout, QLabel, QLineEdit, QPushButton, QToolButton, QVBoxLayout, QWidget)
 
+from ..analyzer.commands import active_paths, is_active
 from ..analyzer.report import InputField
 
 from ..analyzer.inputs import is_output
@@ -218,6 +219,12 @@ class FormView(QWidget):
 
         for ed in self.editors.values():
             ed.changed.connect(self._refresh_counts)
+        self._active: set[str] = {""}
+        if any(f.selector for f in fields):   # options of a subcommand show only while it's picked
+            for f in fields:
+                if f.selector and f.name in self.editors:
+                    self.editors[f.name].changed.connect(self._apply_commands)
+            self._apply_commands()
         self._refresh_counts()
 
         if not fields:
@@ -324,6 +331,18 @@ class FormView(QWidget):
             cl.addWidget(hl)
         form.addRow(lab, cell)
 
+    # ---------------------------------------------------------------- subcommands
+    def _cmd_ok(self, name: str) -> bool:
+        f = next((x for x in self.fields if x.name == name), None)
+        return f is None or is_active(f, self._active)
+
+    def _apply_commands(self) -> None:
+        """Show the options of the chosen subcommand(s), hide the rest."""
+        self._active = active_paths(self.fields, self.values())
+        for name, (form, lab) in self._rows.items():
+            form.setRowVisible(lab, self._cmd_ok(name) and (self._hits is None or name in self._hits))
+        self._refresh_counts()
+
     # ---------------------------------------------------------------- "More options" fold
     def expanded(self) -> bool:
         return bool(self.more_button and self.more_button.isChecked())
@@ -376,8 +395,9 @@ class FormView(QWidget):
             if self.expanded():
                 self.more_button.setText("Fewer options")
             else:
-                k = len(custom & self.advanced)
-                self.more_button.setText(f"More options ({len(self.advanced)})" + (f" · {k} set" if k else ""))
+                shown = {n for n in self.advanced if self._cmd_ok(n)}
+                k = len(custom & shown)
+                self.more_button.setText(f"More options ({len(shown)})" + (f" · {k} set" if k else ""))
 
     # ---------------------------------------------------------------- search
     def filter(self, text: str) -> int:
@@ -385,13 +405,13 @@ class FormView(QWidget):
         words = text.lower().split()
         hits = set()
         for f in self.fields:
-            if f.name not in self._rows:
+            if f.name not in self._rows or not self._cmd_ok(f.name):
                 continue
             hay = " ".join(str(x) for x in (f.label, f.name, f.flag or "", f.help or "", f.section or "")).lower()
             if all(w in hay for w in words):
                 hits.add(f.name)
         for name, (form, lab) in self._rows.items():
-            form.setRowVisible(lab, name in hits)
+            form.setRowVisible(lab, name in hits and self._cmd_ok(name))
 
         searching = bool(words)
         self._hits = hits if searching else None
@@ -438,6 +458,8 @@ class FormView(QWidget):
                 self.editors[k].set_value(v)
                 if _is_custom(self.editors[k].f, v):
                     touched.add(k)
+        if any(f.selector for f in self.fields):
+            self._apply_commands()
         self._open_for(touched)
         self._refresh_counts()
 

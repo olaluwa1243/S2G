@@ -3,6 +3,11 @@
 What's new in each version. The section for a version becomes its GitHub Release notes,
 and that's what S2G shows people in **🔄 Check for updates**, so write it for users.
 
+## 1.7.3
+
+- 🌿 **Tools with subcommands now get a proper form.** A CLI like `r2s scan <target>` or `tool export <file>` shows a **Command** dropdown, and only the options of the command you pick appear below it. Before, every command's options were piled into one list and shared names (like `target`) were duplicated. Options are passed in the order argparse expects: the tool's own options, then the command, then the command's options. Nested commands work too.
+- 📦 **No more fake packages named `__version__`.** `from . import __version__` (and other imports from the same package) are no longer mistaken for pip packages.
+
 ## 1.7.2
 
 - 🪟 **Fixed the Windows one-click update.** After downloading, a black terminal window popped up and sat there. The update helper now runs hidden, matches S2G's process exactly, and stops waiting after about a minute so the install always goes ahead.

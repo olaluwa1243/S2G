@@ -11,6 +11,7 @@ import re
 from typing import Optional
 
 from .astutil import build_import_map, choice_values, dotted, kwarg, literal, parent, resolve
+from .commands import child_path
 from .report import InputField
 
 GUI_LIBS = {"tkinter", "PyQt5", "PyQt6", "PySide2", "PySide6", "wx", "kivy",
@@ -234,15 +235,59 @@ def _collapse_flag_groups(fields: list[InputField], required: dict[str, bool]) -
     return out
 
 
+def _subparsers(tree: ast.AST):
+    """argparse subcommands: ({subparsers var: (parser var, dest, help)}, {parser var: (subparsers var, name)},
+    {subparsers var: [(line, name, help)]})."""
+    sub_of: dict[str, tuple[str, Optional[str], str, int]] = {}
+    parser_cmd: dict[str, tuple[str, str]] = {}
+    cmds: dict[str, dict[str, tuple[int, str]]] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name) \
+                and isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Attribute) \
+                and isinstance(node.value.func.value, ast.Name):
+            call, tgt = node.value, node.targets[0].id
+            if call.func.attr == "add_subparsers":
+                sub_of[tgt] = (call.func.value.id, literal(kwarg(call, "dest")),
+                               literal(kwarg(call, "help")) or literal(kwarg(call, "title")) or "", call.lineno)
+            elif call.func.attr == "add_parser" and call.args and isinstance(literal(call.args[0]), str):
+                parser_cmd[tgt] = (call.func.value.id, literal(call.args[0]))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "add_parser" \
+                and isinstance(node.func.value, ast.Name) and node.func.value.id in sub_of \
+                and node.args and isinstance(literal(node.args[0]), str):
+            cmds.setdefault(node.func.value.id, {}).setdefault(
+                literal(node.args[0]), (node.lineno, literal(kwarg(node, "help")) or ""))
+    return sub_of, parser_cmd, cmds
+
+
+def _command_path(var: str, sub_of, parser_cmd) -> str:
+    """'scan' for the parser made by sub.add_parser("scan"); 'remote add' when nested; '' for the main parser."""
+    parts: list[str] = []
+    for _ in range(8):
+        if var not in parser_cmd:
+            break
+        s, name = parser_cmd[var]
+        parts.append(name)
+        var = sub_of.get(s, (None,))[0]
+        if var is None:
+            break
+    return " ".join(reversed(parts))
+
+
 def _argparse(tree: ast.AST, aliases) -> list[InputField]:
     fields: list[InputField] = []
     pos = 0
     groups = _mutex_groups(tree)
     sections = _sections(tree, "add_argument_group")
+    sub_of, parser_cmd, cmds = _subparsers(tree)
+    pos_of: dict[str, int] = {}
     for node in ast.walk(tree):
         if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                 and node.func.attr == "add_argument"):
             continue
+        recv = node.func.value.id if isinstance(node.func.value, ast.Name) else None
+        cmd = _command_path(recv, sub_of, parser_cmd) if recv else ""
+        pos = pos_of.get(cmd, 0)
         names = [literal(a) for a in node.args if isinstance(literal(a), str)]
         if not names:
             continue
@@ -250,6 +295,9 @@ def _argparse(tree: ast.AST, aliases) -> list[InputField]:
                next((n for n in names if n.startswith("-")), None)
         positional = not names[0].startswith("-")
         dest = literal(kwarg(node, "dest")) or (names[0] if positional else (flag or names[0])).lstrip("-").replace("-", "_")
+        shown_dest = dest
+        if cmd:  # "target" exists under both `scan` and `export`: keep the ids apart
+            dest = f"{cmd.replace(' ', '_')}.{dest}"
         action = literal(kwarg(node, "action")) or ""
         choices = choice_values(kwarg(node, "choices"), tree)
         default = literal(kwarg(node, "default"))
@@ -275,8 +323,8 @@ def _argparse(tree: ast.AST, aliases) -> list[InputField]:
                 vtype = type(default).__name__  # type=check_timeout, default=60 -> a number
 
         widget = "file" if vtype == "path" else guess_widget(dest, vtype, choices, help_text)
-        label = _labelize(dest) if positional else _flag_label(dest, flag)
-        if len(dest) <= 3 and not positional and not (flag or "").startswith("--"):
+        label = _labelize(shown_dest) if positional else _flag_label(shown_dest, flag)
+        if len(shown_dest) <= 3 and not positional and not (flag or "").startswith("--"):
             label = _short_label(flag or names[0], help_text) or label
         fields.append(InputField(
             name=dest, label=label, source="argparse", widget=widget,
@@ -290,9 +338,21 @@ def _argparse(tree: ast.AST, aliases) -> list[InputField]:
             group=groups[node.func.value.id][0] if isinstance(node.func.value, ast.Name)
             and node.func.value.id in groups else None,
             section=sections.get(node.func.value.id) if isinstance(node.func.value, ast.Name) else None,
+            command=cmd or None,
         ))
         if positional:
-            pos += 1
+            pos_of[cmd] = pos + 1
+    for svar, found in cmds.items():  # the "what do you want to do" dropdown for each set of subcommands
+        parent_var, dest, help_text, line = sub_of[svar]
+        parent_cmd = _command_path(parent_var, sub_of, parser_cmd)
+        ordered = sorted(found.items(), key=lambda kv: kv[1][0])
+        names_ = [n for n, _ in ordered]
+        listing = " · ".join(f"{n}: {h}" if h else n for n, (_, h) in ordered)
+        fields.append(InputField(
+            name=(f"{parent_cmd.replace(' ', '_')}." if parent_cmd else "") + (dest or "command"),
+            label="Command", source="argparse", widget="dropdown", required=True, default=None,
+            choices=names_, help=(help_text + ". " if help_text else "") + "Each command has its own options. " + listing,
+            line=line, command=parent_cmd or None, selector=True, value_type="str"))
     fields.sort(key=lambda f: f.line or 0)  # ast.walk isn't source order once groups nest
     return _collapse_flag_groups(fields, {g: r for g, r in groups.values()})
 

@@ -32,6 +32,8 @@ class InputField:
     flag_map: Optional[dict] = None  # flagchoice: shown choice -> CLI flag to pass
     repeat: bool = False           # action="append": pass the flag once per value (-u a -u b)
     section: Optional[str] = None  # the option group it was declared in ("Request", "Output"...)
+    command: Optional[str] = None  # argparse subcommand path this belongs to ("scan", "remote add"); None = top level
+    selector: bool = False         # picks a subcommand: its choices are the subcommand names
 
 
 # ---------- Findings (bugs + security) ----------
