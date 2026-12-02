@@ -3,6 +3,13 @@
 What's new in each version. The section for a version becomes its GitHub Release notes,
 and that's what S2G shows people in **🔄 Check for updates**, so write it for users.
 
+## 1.6.0
+
+- 🧰 **Tool shelf**: a hand-picked list of well-known open source tools (sqlmap, ffuf, nuclei, yt-dlp and more). Press **➕ Add** and S2G downloads it, checks it and builds its form. Every tool has a **source** link so you can see where it comes from first.
+- 💾 **Save results as the file type you want**: plain text, Markdown, web page, JSON or spreadsheet (CSV). S2G remembers your last type and folder.
+- 🔁 **Auto-save**: tick the box on the results screen and every run is saved for you in a folder you pick.
+- ↻ The shelf can fetch a newer list any time, so new tools show up without a new version.
+
 ## 1.5.0
 
 - 🛠️ **Workshop**: write your own Python script and watch its form appear as you type. Start from a template (argparse, click, typer or plain questions), fix what the hints point out, then press **▶ Try it** to run it like any other tool.

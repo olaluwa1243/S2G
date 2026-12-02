@@ -10,13 +10,17 @@ import os
 
 from PySide6.QtCore import Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QTextCharFormat, QTextCursor
-from PySide6.QtWidgets import (QApplication, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
+from typing import Optional
+
+from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QPlainTextEdit, QPushButton, QTextBrowser,
                                QVBoxLayout, QWidget)
 
 from ..runner import StderrFilter
 from ..runner.output import AnsiStream
 from ..runner import results as rs
+from ..runner import export
+from . import store
 
 _URL = re.compile(r"https?://[^\s<>\"']+")
 
@@ -265,8 +269,12 @@ class RunView(QWidget):
         self.copy_btn.setToolTip("Copies what the script printed (not the setup steps)")
         self.copy_btn.clicked.connect(lambda: QApplication.clipboard().setText(self.script_text()))
         self.save_btn = QPushButton("Save output…")
-        self.save_btn.setToolTip("Save what the script printed to a text file")
+        self.save_btn.setToolTip("Save what the script printed: text, Markdown, web page, JSON or CSV")
         self.save_btn.clicked.connect(self._save_dialog)
+        self.auto_chk = QCheckBox("Auto-save")
+        self.auto_chk.setToolTip("Save every run's output to a folder you pick, in the last file type you used")
+        self.auto_chk.setChecked(bool(store.setting("autosave", False)) and bool(store.setting("autosave_dir")))
+        self.auto_chk.toggled.connect(self._auto_toggled)
         self.stop_btn = QPushButton("■ Stop")
         self.stop_btn.setStyleSheet("QPushButton { background: #d9534f; color: white; padding: 6px 18px; }"
                                     "QPushButton:disabled { background: rgba(128,128,128,0.25); color: rgba(128,128,128,0.8); }")
@@ -282,6 +290,7 @@ class RunView(QWidget):
         row.addWidget(self.log_btn)
         row.addWidget(self.copy_btn)
         row.addWidget(self.save_btn)
+        row.addWidget(self.auto_chk)
         row.addWidget(self.stop_btn)
         row.addWidget(self.again_btn)
         lay.addLayout(row)
@@ -425,22 +434,63 @@ class RunView(QWidget):
             lines.append(parts[-1] if parts else "")
         return "\n".join(lines)
 
-    def default_save_name(self) -> str:
-        return f"{self.script_name}-output-{time.strftime('%Y%m%d-%H%M')}.txt"
+    last_meta: dict = {}
 
-    def save_output(self, path: str) -> None:
-        Path(path).write_text(self.script_text(), encoding="utf-8")
+    def default_save_name(self) -> str:
+        return export.default_name(self.script_name, store.setting("save_fmt", export.DEFAULT_FORMAT))
+
+    def save_output(self, path: str, fmt: str = "") -> str:
+        fmt = fmt or export.format_from_filter("", path)
+        meta = {"tool": self.script_name, **self.last_meta}
+        return export.save(path, self.script_text(), fmt, meta)
 
     def _save_dialog(self) -> None:
-        start = str(Path.home() / self.default_save_name())
-        path, _ = QFileDialog.getSaveFileName(self, "Save output", start, "Text files (*.txt);;All files (*)")
+        fmt0 = store.setting("save_fmt", export.DEFAULT_FORMAT)
+        folder = store.setting("save_dir") or str(Path.home())
+        start = str(Path(folder) / export.default_name(self.script_name, fmt0))
+        label, ext = export.FORMATS[fmt0]
+        path, chosen = QFileDialog.getSaveFileName(self, "Save output", start, export.filters(),
+                                                   f"{label} (*{ext})")
         if not path:
             return
+        fmt = export.format_from_filter(chosen, path)
         try:
-            self.save_output(path)
-            self.status.setText(f"💾 Saved to {Path(path).name}")
+            final = self.save_output(path, fmt)
         except OSError as e:
             self.status.setText(f"⚠️ Couldn't save: {e.strerror or e}")
+            return
+        store.set_setting("save_fmt", fmt)
+        store.set_setting("save_dir", str(Path(final).parent))
+        self.status.setText(f"💾 Saved to {Path(final).name}")
+
+    def _auto_toggled(self, on: bool) -> None:
+        if on and not store.setting("autosave_dir"):
+            d = QFileDialog.getExistingDirectory(self, "Where should S2G save each run?",
+                                                 store.setting("save_dir") or str(Path.home()))
+            if not d:
+                self.auto_chk.blockSignals(True)
+                self.auto_chk.setChecked(False)
+                self.auto_chk.blockSignals(False)
+                return
+            store.set_setting("autosave_dir", d)
+        store.set_setting("autosave", on)
+        if on:
+            self.status.setText(f"💾 Every run will be saved in {store.setting('autosave_dir')}")
+
+    def autosave(self) -> Optional[str]:
+        """Called when a run ends. Returns the saved path, or None."""
+        d = store.setting("autosave_dir")
+        if not (self.auto_chk.isChecked() and d and self.script_text().strip()):
+            return None
+        fmt = store.setting("save_fmt", export.DEFAULT_FORMAT)
+        try:
+            Path(d).mkdir(parents=True, exist_ok=True)
+            final = self.save_output(str(Path(d) / export.default_name(self.script_name, fmt)), fmt)
+        except OSError as e:
+            self.status.setText(f"⚠️ Auto-save failed: {e.strerror or e}")
+            return None
+        self.status.setText(f"💾 Auto-saved to {Path(final).name}")
+        return final
 
     def show_result(self, kind: str, headline: str, body: str = "", details: str = "") -> None:
         """kind: good | bad | stopped | warn"""

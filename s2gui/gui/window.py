@@ -98,6 +98,12 @@ class HomePage(QWidget):
         self.workshop_btn.setStyleSheet("color: #3fb950; padding: 8px;")
         self.workshop_btn.setToolTip("Write your own script and watch its form appear as you type")
         drop_row.addWidget(self.workshop_btn)
+        self.shelf_btn = QPushButton("🧰 Tool shelf")
+        self.shelf_btn.setFlat(True)
+        self.shelf_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.shelf_btn.setStyleSheet("color: #3fb950; padding: 8px;")
+        self.shelf_btn.setToolTip("Well-known open source tools you can add in one click")
+        drop_row.addWidget(self.shelf_btn)
         drop_row.addStretch(1)
         lay.addLayout(drop_row)
 
@@ -498,6 +504,7 @@ class MainWindow(QMainWindow):
         for w in (self.home, self.script, self.runner, self.workshop):
             self.stack.addWidget(w)
         self.home.workshop_btn.clicked.connect(lambda: self.open_workshop())
+        self.home.shelf_btn.clicked.connect(self.open_shelf)
         self.script.edit_btn.clicked.connect(self._edit_current)
         self.workshop.home_btn.clicked.connect(self._leave_workshop)
         self.workshop.try_it.connect(self.open_script)
@@ -530,6 +537,14 @@ class MainWindow(QMainWindow):
     def go_home(self) -> None:
         self.home.refresh()
         self.stack.setCurrentWidget(self.home)
+
+    def open_shelf(self):
+        from .shelf_dialog import ShelfDialog
+        d = ShelfDialog(self)
+        d.add_tool.connect(self.fetch_link)
+        self.shelf_dialog = d
+        d.open()
+        return d
 
     def open_workshop(self, path: Optional[str] = None) -> None:
         if path:
@@ -878,6 +893,10 @@ class MainWindow(QMainWindow):
 
     def _finished(self, res) -> None:
         self.runner.flush_errors()
+        self.runner.last_meta = {
+            "when": time.strftime("%Y-%m-%d %H:%M:%S"), "seconds": round(getattr(res, "seconds", 0) or 0, 1),
+            "exit_code": getattr(res, "exit_code", None)}
+        self.runner.autosave()
         notes = "<br><br>".join(getattr(self, "_pending_notes", []))
         # the result, not just the output: files it made/changed + its own summary line
         changed = rs.changes(getattr(self, "_before", {}), rs.snapshot(getattr(self, "_watch", [])))
