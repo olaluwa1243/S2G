@@ -3,6 +3,11 @@
 What's new in each version. The section for a version becomes its GitHub Release notes,
 and that's what S2G shows people in **🔄 Check for updates**, so write it for users.
 
+## 1.4.3
+
+- 🔗 Download links on the project page now always point at the newest version, one click, no hunting through files.
+- 🪟 This is the first version you can reach with the Windows one-click update (from 1.4.2).
+
 ## 1.4.2
 
 - 🔄 **An Update button on the home screen**, bottom row. It turns green and says "Update to X" when a new version is out.

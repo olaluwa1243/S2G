@@ -9,7 +9,7 @@
 Open a script, a program or paste a GitHub link. S2G reads it, turns its options into a form,<br>
 installs what it needs and runs it in a sandbox. No command line, no setup.
 
-[**⬇ Download for Windows**](#windows-beta) · [**⬇ Download for Linux**](#appimage-recommended-no-setup) · [What's new](CHANGELOG.md) · [Send feedback](mailto:oolayade@yahoo.com)
+[**⬇ Download for Windows**](https://github.com/olaluwa1243/S2G/releases/latest/download/S2G-windows-x64-setup.exe) · [**⬇ Download for Linux**](https://github.com/olaluwa1243/S2G/releases/latest/download/S2G-x86_64.AppImage) · [Install help](#install) · [What's new](CHANGELOG.md) · [Send feedback](mailto:oolayade@yahoo.com)
 
 <img src="docs/images/s2g-demo.gif" width="820" alt="S2G opening a duplicate-file finder, filling in the folder and running it">
 

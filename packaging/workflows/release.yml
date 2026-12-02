@@ -78,6 +78,11 @@ jobs:
         with:
           path: assets
           merge-multiple: true
+      - name: Add fixed-name copies, so download links never change
+        run: |
+          cd assets
+          cp S2G-*-x86_64.AppImage S2G-x86_64.AppImage
+          cp S2G-*-windows-x64-setup.exe S2G-windows-x64-setup.exe
       - name: Release notes from CHANGELOG.md
         run: python3 packaging/release_notes.py "${{ needs.check.outputs.version }}" > notes.md
       - uses: softprops/action-gh-release@v2
