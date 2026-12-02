@@ -250,13 +250,23 @@ def download_installer(url: str, size: int = 0,
 
 
 def installer_script(installer: Path, app_python: Path, pid: int) -> str:
-    """A tiny .bat: wait for S2G to close, run the installer quietly, start S2G again."""
+    """A tiny .bat: wait for S2G to close, run the installer quietly, start S2G again.
+
+    The wait is exact (" 4242 " with spaces, so it can't match a memory figure or another PID)
+    and capped at about a minute: the installer's /CLOSEAPPLICATIONS copes with a straggler."""
     return "\r\n".join([
         "@echo off",
+        "set /a tries=0",
         # give the window a moment to close, then wait until this S2G process is gone
         "ping 127.0.0.1 -n 3 >nul",
-        f':wait\r\ntasklist /FI "PID eq {pid}" 2>nul | find "{pid}" >nul\r\nif not errorlevel 1 (\r\n'
-        "  ping 127.0.0.1 -n 2 >nul\r\n  goto wait\r\n)",
+        ":wait",
+        f'tasklist /FI "PID eq {pid}" /NH 2>nul | findstr /C:" {pid} " >nul',
+        "if errorlevel 1 goto go",
+        "set /a tries+=1",
+        "if %tries% geq 30 goto go",
+        "ping 127.0.0.1 -n 3 >nul",
+        "goto wait",
+        ":go",
         f'"{installer}" /SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS',
         f'start "" "{app_python}" -m s2gui gui',
         f'del "{installer}" >nul 2>&1',
@@ -266,13 +276,18 @@ def installer_script(installer: Path, app_python: Path, pid: int) -> str:
 
 
 def launch_windows_update(installer: Path) -> Path:
-    """Write the helper script and start it detached. The caller then quits S2G."""
+    """Write the helper script and start it hidden. The caller then quits S2G.
+
+    CREATE_NO_WINDOW gives the script a hidden console that ping/tasklist inherit. (With
+    DETACHED_PROCESS there is no console, so every one of those commands opened its own
+    visible terminal window.)"""
     import subprocess
     py = Path(sys.prefix) / "pythonw.exe"
     bat = installer.with_name("s2g-update.bat")
     bat.write_text(installer_script(installer, py, os.getpid()), encoding="ascii", errors="replace")
-    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
-    subprocess.Popen(["cmd", "/c", str(bat)], creationflags=flags, close_fds=True)
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    subprocess.Popen(["cmd", "/c", str(bat)], creationflags=flags, close_fds=True,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return bat
 
 

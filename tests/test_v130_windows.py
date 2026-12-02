@@ -192,3 +192,17 @@ def test_installer_script_waits_installs_relaunches():
     bat = updates.installer_script(Path("C:/t/S2G-setup.exe"), Path("C:/a/python/pythonw.exe"), 4242)
     assert "4242" in bat and bat.index("tasklist") < bat.index("/SILENT") < bat.index("-m s2gui gui")
     assert "\r\n" in bat
+    assert 'findstr /C:" 4242 "' in bat          # exact PID match, not a loose substring
+    assert "geq 30 goto go" in bat               # can't wait forever
+
+
+def test_update_helper_has_a_hidden_console_not_none(monkeypatch, tmp_path):
+    import subprocess
+    seen = {}
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: seen.update(k))
+    monkeypatch.setattr(subprocess, "CREATE_NO_WINDOW", 0x08000000, raising=False)
+    monkeypatch.setattr(subprocess, "DETACHED_PROCESS", 0x8, raising=False)
+    monkeypatch.setattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200, raising=False)
+    updates.launch_windows_update(tmp_path / "S2G-setup.exe")
+    assert seen["creationflags"] & 0x08000000
+    assert not seen["creationflags"] & 0x8      # DETACHED_PROCESS makes ping/find pop up windows

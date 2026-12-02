@@ -3,6 +3,10 @@
 What's new in each version. The section for a version becomes its GitHub Release notes,
 and that's what S2G shows people in **🔄 Check for updates**, so write it for users.
 
+## 1.7.2
+
+- 🪟 **Fixed the Windows one-click update.** After downloading, a black terminal window popped up and sat there. The update helper now runs hidden, matches S2G's process exactly, and stops waiting after about a minute so the install always goes ahead.
+
 ## 1.7.1
 
 Fixes from the first real Windows test.
