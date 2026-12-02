@@ -180,7 +180,15 @@ def hints(report: Report, source: str) -> list[Hint]:
         out.append(Hint("info", f"Risk check ({s.severity}): {s.message}"))
     if report.inputs and re.search(r"input\(", source) and report.interface != "input":
         out.append(Hint("tip", "This script mixes options with input() questions. Pick one style so the form stays simple."))
-    return out
+    return _merge(out)
+
+
+def _merge(items: list[Hint]) -> list[Hint]:
+    """The same message found in several places shows once, with a count."""
+    order: dict[tuple[str, str], int] = {}
+    for h in items:
+        order[(h.kind, h.text)] = order.get((h.kind, h.text), 0) + 1
+    return [Hint(k, t + (f" ({n} places)" if n > 1 else "")) for (k, t), n in order.items()]
 
 
 def _count(report: Report) -> list[tuple[str, int]]:

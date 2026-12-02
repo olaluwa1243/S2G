@@ -90,7 +90,8 @@ class SandboxPanel(QGroupBox):
             if key != "network":
                 box.setVisible(bool(reason) or box.isChecked())
         if not ok:
-            self.status.setText(f"Sandbox unavailable: {why}. Scripts run with your full permissions.")
+            tail = "" if "full access" in why else " Scripts run with your full permissions."
+            self.status.setText(f"Sandbox unavailable: {why.rstrip('. ')}.{tail}")
             self.status.setStyleSheet("color: #d29922; font-size: 11px;")
         else:
             self.status.setStyleSheet("color: gray; font-size: 11px;")

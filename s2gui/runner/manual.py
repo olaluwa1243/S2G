@@ -189,7 +189,7 @@ def generated_manual(report: Report) -> str:
             bits.append("One of: " + ", ".join(f"<code>{e(str(k))}</code> ({e(str(v))})"
                                                for k, v in f.flag_map.items()))
         tags = []
-        if f.required:
+        if f.required and f.source != "input()":
             tags.append("required")
         if f.multiple or f.repeat:
             tags.append("can take several values")

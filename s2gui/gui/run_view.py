@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QFrame, QHB
                                QVBoxLayout, QWidget)
 
 from ..runner import StderrFilter
-from ..runner.output import AnsiStream
+from ..runner.output import AnsiStream, strip_ansi
 from ..runner import results as rs
 from ..runner import export
 from . import store
@@ -386,7 +386,7 @@ class RunView(QWidget):
             held = self.errfilter.take_pending()  # e.g. getpass() prompt on stderr
             if held:
                 self._emit(held, "err")
-            p = prompt.strip() or "Script is waiting for input"
+            p = strip_ansi(prompt).strip() or "Script is waiting for input"
             self.prompt.setText(f"❓ {p[:80]}")
             secret = bool(_SECRET.search(p))
             self.input.setEchoMode(QLineEdit.EchoMode.Password if secret else QLineEdit.EchoMode.Normal)

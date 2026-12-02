@@ -195,9 +195,13 @@ def environment_findings(tree: ast.AST, lines: list[str], interface: str) -> lis
                 out.append(Finding("windows-only", "warning",
                                    "Uses os.startfile(), which only works on Windows.",
                                    node.lineno, src_line(lines, node.lineno)))
-            if fn == "os.system" and node.args and literal(node.args[0]) in ("cls", "pause"):
+            if fn == "os.system" and node.args and literal(node.args[0]) in ("cls", "pause") and not osinfo.IS_WINDOWS:
                 out.append(Finding("windows-only", "info",
                                    f'Runs the Windows command "{literal(node.args[0])}". Harmless on Linux, it just does nothing.',
+                                   node.lineno, src_line(lines, node.lineno)))
+            if fn == "os.system" and node.args and literal(node.args[0]) in ("clear", "reset") and osinfo.IS_WINDOWS:
+                out.append(Finding("linux-only", "info",
+                                   f'Runs the Linux command "{literal(node.args[0])}". On Windows it just prints a small harmless error.',
                                    node.lineno, src_line(lines, node.lineno)))
 
     out += _numeric_input_traps(tree, lines, aliases)

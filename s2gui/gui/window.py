@@ -60,7 +60,7 @@ class HomePage(QWidget):
         head.addSpacing(8)
         head.addWidget(title)
         head.addStretch(1)
-        sub = QLabel("Run any Python tool without the terminal.")
+        sub = QLabel("Run any command line tool without the terminal.")
         sub.setStyleSheet("font-size: 16px; color: gray;")
         for w_ in (title, sub):
             w_.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)

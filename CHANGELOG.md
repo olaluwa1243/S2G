@@ -3,6 +3,16 @@
 What's new in each version. The section for a version becomes its GitHub Release notes,
 and that's what S2G shows people in **🔄 Check for updates**, so write it for users.
 
+## 1.7.1
+
+Fixes from the first real Windows test.
+
+- 📦 **Finds packages a script needs through its own project files.** If a script imports another file from the same project, S2G now reads that file's imports too, and it reads `install_requires` from `setup.py` and `setup.cfg`. This fixes tools like holehe that crashed with "needs tqdm".
+- 🧼 Questions a script asks no longer show raw colour codes in the "Script is asking" bar.
+- 🪟 On Windows, `cls` no longer says "Harmless on Linux". `clear` now gets a short Windows note.
+- ✍️ The sandbox message no longer repeats itself, the generated manual no longer calls typed-in questions "required", and repeated Workshop hints show once with a count.
+- 🏷️ The tagline now says "Run any command line tool without the terminal."
+
 ## 1.7.0
 
 - 🪟 **Windows now tells you what a tool needs, in Windows words.** Missing programs like ffmpeg, git, Node.js, Java or nmap show a `winget install` command instead of a Linux `apt` one.

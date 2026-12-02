@@ -56,7 +56,7 @@ class AboutDialog(QDialog):
         top.addWidget(_logo())
         head = QLabel(f"<div style='font-size:26px;font-weight:800'>S2G</div>"
                       f"<div>Script to GUI · version {__version__}</div>"
-                      "<div style='color:gray'>Run any Python tool without the terminal.</div>")
+                      "<div style='color:gray'>Run any command line tool without the terminal.</div>")
         top.addWidget(head, 1)
         lay.addLayout(top)
         about = QLabel(

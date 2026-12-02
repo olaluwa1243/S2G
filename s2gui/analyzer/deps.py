@@ -212,6 +212,107 @@ def _read_requirements(script: Path) -> list[str]:
     return list(dict.fromkeys(pkgs))
 
 
+def _read_setup(root: Path) -> list[str]:
+    """install_requires from setup.py (a plain list in the setup() call) or setup.cfg."""
+    pkgs: list[str] = []
+    sp = root / "setup.py"
+    if sp.is_file():
+        try:
+            tree = ast.parse(sp.read_text(errors="ignore"))
+        except (SyntaxError, ValueError):
+            tree = None
+        for node in ast.walk(tree) if tree else []:
+            if isinstance(node, ast.Call) and getattr(node.func, "id", getattr(node.func, "attr", "")) == "setup":
+                for kw in node.keywords:
+                    if kw.arg == "install_requires" and isinstance(kw.value, (ast.List, ast.Tuple)):
+                        for el in kw.value.elts:
+                            if isinstance(el, ast.Constant) and isinstance(el.value, str):
+                                n = _req_name(el.value)
+                                if n:
+                                    pkgs.append(n)
+    cfg = root / "setup.cfg"
+    if cfg.is_file():
+        try:
+            import configparser
+            cp = configparser.ConfigParser()
+            cp.read_string(cfg.read_text(errors="ignore"))
+            for line in cp.get("options", "install_requires", fallback="").splitlines():
+                n = _req_name(line)
+                if n:
+                    pkgs.append(n)
+        except (configparser.Error, ValueError):
+            pass
+    return pkgs
+
+
+def _local_file(dotted: str, bases: list[Path]) -> Path | None:
+    parts = dotted.split(".")
+    for b in bases:
+        f = b.joinpath(*parts).with_suffix(".py")
+        if f.is_file():
+            return f
+        i = b.joinpath(*parts, "__init__.py")
+        if i.is_file():
+            return i
+    return None
+
+
+def _imports_of_local_files(tree: ast.Module, script: Path, local: set[str], limit: int = 40) -> dict[str, str]:
+    """Third-party imports used by the project's own modules the script pulls in.
+
+    A script that does `from pkg.helpers import x` needs whatever helpers.py imports too.
+    Returns {import name: file it came from}."""
+    root = project_root(script)
+    bases = list(dict.fromkeys([script.resolve().parent, root, root / "src"]))
+    stdlib = set(sys.stdlib_module_names) | {"__future__"}
+    found: dict[str, str] = {}
+    seen: set[Path] = {script.resolve()}
+    queue: list[tuple[ast.Module, Path]] = [(tree, script.resolve())]
+    while queue and len(seen) <= limit:
+        t, here = queue.pop(0)
+        wanted: list[str] = []
+        for node in ast.walk(t):
+            if isinstance(node, (ast.Import, ast.ImportFrom)) and _other_os_only(node):
+                continue
+            if isinstance(node, ast.Import):
+                names = [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                base = node.module
+                if node.level:  # relative: next to this file
+                    pkg = here.parent
+                    for _ in range(node.level - 1):
+                        pkg = pkg.parent
+                    try:
+                        base = ".".join(pkg.relative_to(root).parts + (node.module,)) if pkg != root else node.module
+                    except ValueError:
+                        base = node.module
+                names = [base] + [f"{base}.{a.name}" for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.level:
+                names = [a.name for a in node.names]
+            else:
+                continue
+            wanted.extend(names)
+        for dotted in wanted:
+            top = dotted.split(".")[0]
+            if top in stdlib or top in PY2_STDLIB:
+                continue
+            f = _local_file(dotted, bases) if top in local or any((b / top).exists() or (b / f"{top}.py").exists()
+                                                                  for b in bases) else None
+            if f is None:
+                if top not in local and here != script.resolve():
+                    found.setdefault(dotted, here.name)
+                continue
+            f = f.resolve()
+            if f in seen:
+                continue
+            seen.add(f)
+            try:
+                queue.append((ast.parse(f.read_text(errors="ignore")), f))
+            except (SyntaxError, ValueError, OSError):
+                continue
+    return found
+
+
 def detect(tree: ast.Module, script: Path) -> tuple[list[Dependency], list[str], list[Finding]]:
     """Returns (dependencies, system_tools, findings)."""
     stdlib = set(sys.stdlib_module_names) | {"__future__"}
@@ -227,6 +328,16 @@ def detect(tree: ast.Module, script: Path) -> tuple[list[Dependency], list[str],
         elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
             roots[node.module] = None
 
+    direct = set(roots)
+    via: dict[str, str] = {}
+    if script.exists():
+        try:
+            via = _imports_of_local_files(tree, script, local)
+        except Exception:  # noqa: BLE001  never let this extra look-up break the analysis
+            via = {}
+        for full in via:
+            roots.setdefault(full, None)
+
     deps: list[Dependency] = []
     seen = set()
     for full in roots:
@@ -241,16 +352,19 @@ def detect(tree: ast.Module, script: Path) -> tuple[list[Dependency], list[str],
         elif root in local:
             deps.append(Dependency(root, None, "local", "part of the same project"))
         else:
-            deps.append(Dependency(key, IMPORT_TO_PIP.get(key, key), "third-party"))
+            note = f"used by {via[full]}" if full in via and full not in direct else ""
+            deps.append(Dependency(key, IMPORT_TO_PIP.get(key, key), "third-party", note))
 
     # requirements.txt wins: it has the real pip names
     def norm(n: str) -> str:
         return re.sub(r"[-_.]+", "-", n).lower()
-    for pkg in (_read_requirements(script) if script.exists() else []):
+    reqs = (_read_requirements(script) + _read_setup(project_root(script))) if script.exists() else []
+    for pkg in dict.fromkeys(reqs):
         if pkg in stdlib or pkg.lower() in {"argparse", "typing", "enum34", "dataclasses",
                                             "futures", "pathlib", "asyncio", "uuid", "json"}:
             continue  # old backports of things Python 3 already has
-        if not any(d.pip_name and norm(d.pip_name) == norm(pkg) for d in deps):
+        if not any((d.pip_name and norm(d.pip_name) == norm(pkg)) or norm(d.import_name) == norm(pkg)
+                   for d in deps):
             deps.append(Dependency(pkg, pkg, "third-party", "from the project's requirements"))
 
     tools: list[str] = []

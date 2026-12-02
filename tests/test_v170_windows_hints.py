@@ -99,3 +99,42 @@ def test_runner_button_offer():
     assert seen == ["ffmpeg"]
     rv.tool_install_done(True, "Installed.")
     assert rv.tool_btn.isHidden()
+
+
+def test_setup_py_and_local_imports_are_followed(tmp_path):
+    from s2gui.analyzer import analyze
+    root = tmp_path / "repo"
+    (root / "pkg").mkdir(parents=True)
+    (root / ".s2g-origin.json").write_text("{}")
+    (root / "setup.py").write_text("from setuptools import setup\nsetup(name='x', install_requires=['colorama', 'bs4'])\n")
+    (root / "pkg" / "__init__.py").write_text("")
+    (root / "pkg" / "core.py").write_text("import bs4\nfrom pkg.helpers import go\ngo()\n")
+    (root / "pkg" / "helpers.py").write_text("import tqdm\ndef go():\n    pass\n")
+    r = analyze(str(root / "pkg" / "core.py"))
+    assert {"tqdm", "colorama", "beautifulsoup4"} <= set(r.pip_packages)
+    assert "bs4" not in r.pip_packages
+
+
+def test_windows_notes_and_prompt_and_manual(windows):
+    from s2gui.analyzer import analyze_source
+    from s2gui.runner.manual import generated_manual
+    r = analyze_source("import os\nos.system('cls')\nos.system('clear')\nx = input('Name: ')\n", "a.py")
+    msgs = " ".join(b.message for b in r.bugs)
+    assert "Harmless on Linux" not in msgs and "Linux command" in msgs
+    assert "required" not in generated_manual(r)
+
+
+def test_prompt_label_has_no_escape_codes():
+    from PySide6.QtWidgets import QApplication
+    from s2gui.gui.run_view import RunView
+    app = QApplication.instance() or QApplication([])
+    rv = RunView()
+    rv.set_waiting("\x1b[1;37m[ \x1b[1;32m+ \x1b[1;37m] Press enter")
+    assert "\x1b" not in rv.prompt.text() and "[1;" not in rv.prompt.text()
+
+
+def test_workshop_hints_merge_repeats():
+    from s2gui import workshop as ws
+    src = "import os\nos.system('ls')\nos.system('ls')\n"
+    texts = [h.text for h in ws.hints(ws.analyze_text(src, "a.py"), src)]
+    assert len(texts) == len(set(texts))
