@@ -1,0 +1,85 @@
+name: Release
+
+# Push a tag like v1.3.0 and this builds the Linux AppImage and the Windows installer + zip,
+# then publishes one GitHub Release with all of them.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag must match pyproject.toml
+        id: v
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          file="$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)"
+          init="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' s2gui/__init__.py)"
+          echo "tag=$tag pyproject=$file __init__=$init"
+          [ "$tag" = "$file" ] && [ "$tag" = "$init" ] || { echo "::error::Version mismatch: bump pyproject.toml and s2gui/__init__.py to $tag"; exit 1; }
+          echo "version=$tag" >> "$GITHUB_OUTPUT"
+
+  linux:
+    needs: check
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Build the AppImage
+        run: ./packaging/build_appimage.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/*.AppImage
+          if-no-files-found: error
+
+  windows:
+    needs: check
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue) -and -not (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+      - name: Build the Windows bundle
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File packaging\build_windows.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            dist/*-windows-x64-setup.exe
+            dist/*-windows-x64.zip
+          if-no-files-found: error
+
+  publish:
+    needs: [check, linux, windows]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Release notes from CHANGELOG.md
+        run: python3 packaging/release_notes.py "${{ needs.check.outputs.version }}" > notes.md
+      - uses: softprops/action-gh-release@v2
+        with:
+          body_path: notes.md
+          files: assets/*
+          fail_on_unmatched_files: true

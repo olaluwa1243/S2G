@@ -12,6 +12,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from .. import osinfo
+
 
 # Harmless Qt chatter on some desktops (Wayland focus changes, the portal app-ID handshake).
 # Only these two categories: real problems still print. Your own QT_LOGGING_RULES wins.
@@ -79,7 +81,13 @@ MimeType=text/x-python;text/x-python3;text/x-script.python;
 
 
 def _data_home() -> Path:
-    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+    return osinfo.data_home()
+
+
+def _start_menu_shortcut() -> Path:
+    """Windows: the Start Menu entry (shows up when you press the Windows key and type S2G)."""
+    base = Path(os.environ.get("APPDATA") or Path.home() / "AppData/Roaming")
+    return base / "Microsoft/Windows/Start Menu/Programs/S2G.lnk"
 
 
 def _quote(arg: str) -> str:
@@ -99,16 +107,40 @@ def launch_command() -> list[str]:
     appimage = os.environ.get("APPIMAGE")
     if appimage and Path(appimage).is_file():
         return [appimage, "gui"]
-    return [sys.executable, "-m", "s2gui", "gui"]
+    return [osinfo.gui_python(), "-m", "s2gui", "gui"]
 
 
 def launcher_paths() -> tuple[Path, list[Path]]:
+    if osinfo.IS_WINDOWS:
+        return _start_menu_shortcut(), []
     data = _data_home()
     icons = [data / "icons/hicolor/scalable/apps/s2g.svg"]
     return data / "applications" / "s2g.desktop", icons
 
 
+_MAKE_SHORTCUT = (
+    "$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:S2G_LNK);"
+    "$s.TargetPath=$env:S2G_TARGET;$s.Arguments=$env:S2G_ARGS;$s.WorkingDirectory=$env:USERPROFILE;"
+    "$s.Description='S2G: Script to GUI';if($env:S2G_ICON){$s.IconLocation=$env:S2G_ICON};$s.Save()")
+
+
+def _install_windows_shortcut() -> Path:
+    lnk = _start_menu_shortcut()
+    lnk.parent.mkdir(parents=True, exist_ok=True)
+    cmd = launch_command()
+    ico = ICON.with_suffix(".ico")
+    env = {**os.environ, "S2G_LNK": str(lnk), "S2G_TARGET": cmd[0],
+           "S2G_ARGS": subprocess.list2cmdline(cmd[1:]), "S2G_ICON": str(ico) if ico.exists() else ""}
+    r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", _MAKE_SHORTCUT],
+                       env=env, capture_output=True, text=True, **osinfo.hide_console_kwargs())
+    if r.returncode != 0 or not lnk.exists():
+        raise OSError("Couldn't create the Start Menu shortcut: " + (r.stderr or r.stdout).strip()[:200])
+    return lnk
+
+
 def install_launcher() -> Path:
+    if osinfo.IS_WINDOWS:
+        return _install_windows_shortcut()
     desktop, icons = launcher_paths()
     desktop.parent.mkdir(parents=True, exist_ok=True)
     for i in icons:
@@ -132,6 +164,8 @@ def remove_launcher() -> list[Path]:
 
 
 def _refresh(apps: Path, icons: list[Path]) -> None:
+    if osinfo.IS_WINDOWS:
+        return
     if shutil.which("update-desktop-database") and apps.exists():
         subprocess.run(["update-desktop-database", str(apps)], capture_output=True)
     theme = icons[0].parents[2]  # .../icons/hicolor

@@ -336,6 +336,8 @@ def cmd_update(a: argparse.Namespace) -> int:
     kind = updates.install_kind()
     if kind == "appimage":
         print(f"\nOpen S2G → ℹ️ About → 🔄 Check for updates to install it in one click,\nor download it: {rel.url}")
+    elif kind == "windows":
+        print(f"\nDownload the new installer and run it (it updates S2G in place):\n  {rel.windows_url or rel.url}")
     else:
         print(f"\nUpdate with:\n  {updates.update_command(kind)}")
     return 0

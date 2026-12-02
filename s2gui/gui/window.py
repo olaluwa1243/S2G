@@ -24,6 +24,7 @@ from .form import FormView
 from .run_view import RunView
 from .sandbox_panel import SandboxPanel
 from .apps import AppsGrid, PinDialog, guess_icon, suggest_name
+from .. import osinfo
 from .. import sandbox as sb
 from ..runner import results as rs
 from ..runner.output import strip_ansi
@@ -403,6 +404,7 @@ class ScriptPage(QWidget):
         self.pty_box = QCheckBox("Built-in terminal (type into it: arrow keys, Tab, menus)")
         self.pty_box.setToolTip("Runs the script in a real terminal inside S2G instead of the plain output view. "
                                 "Turned on automatically for tools that need it.")
+        self.pty_box.setVisible(not osinfo.IS_WINDOWS)   # needs a Unix pseudo-terminal
         rl.addWidget(self.pty_box)
         rl.addWidget(self.run_btn)
         self.term_btn = QPushButton("⌨  Run in terminal")
@@ -426,7 +428,7 @@ class ScriptPage(QWidget):
         self.report_view.setHtml(report_html(r))
         self.form = FormView(r.inputs)
         self.form.set_values(saved)
-        self.pty_box.setChecked(bool(r.interactive))
+        self.pty_box.setChecked(bool(r.interactive) and not osinfo.IS_WINDOWS)
         self.scroll.setWidget(self.form)
 
         origin = origin_of(p)

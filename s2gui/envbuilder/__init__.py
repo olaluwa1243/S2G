@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Optional
 
+from .. import osinfo
 from ..analyzer.report import Report
 
 Log = Callable[[str], None]
@@ -48,8 +49,7 @@ _LIBRARY_TOOLS = {"portaudio", "libmagic", "GTK libraries", "MySQL client librar
 
 
 def data_dir() -> Path:
-    base = os.environ.get("S2G_HOME") or os.path.join(
-        os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share")), "s2g")
+    base = os.environ.get("S2G_HOME") or str(osinfo.data_home() / "s2g")
     p = Path(base)
     p.mkdir(parents=True, exist_ok=True)
     return p
@@ -88,14 +88,15 @@ def _env_key(packages: list[str], py: str) -> str:
 
 
 def _venv_python(env: Path) -> Path:
-    return env / "bin" / "python"
+    return osinfo.venv_python(env)
 
 
 def _run(cmd: list[str], log: Log, timeout: int = 900,
          env: Optional[dict[str, str]] = None) -> tuple[int, str]:
     """Run a command, stream its output to log, return (code, full output)."""
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                            env={**os.environ, "PIP_DISABLE_PIP_VERSION_CHECK": "1", **(env or {})})
+                            env={**os.environ, "PIP_DISABLE_PIP_VERSION_CHECK": "1", **(env or {})},
+                            **osinfo.hide_console_kwargs())
     out = []
     start = time.time()
     assert proc.stdout
@@ -271,7 +272,8 @@ def build_env(report: Report, log: Log = lambda s: None, allow_typosquats: bool 
     base, uv_env = base_python()
     if not uv and not Path(base).is_file():
         result.error = (f"S2G needs Python {base} on this computer to build tool environments "
-                        f"(try: sudo apt install python{base}-venv).")
+                        + ("(install it from python.org)." if osinfo.IS_WINDOWS
+                           else f"(try: sudo apt install python{base}-venv)."))
         return result
     cmd = [uv, "venv", "--quiet", "--python", base, str(env_path)] if uv \
         else [base, "-m", "venv", str(env_path)]

@@ -1,0 +1,121 @@
+"""Windows support. These run on Linux too: they fake the platform and check what S2G would do."""
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from s2gui import osinfo, sandbox, updates
+from s2gui.envbuilder import _venv_python, data_dir
+from s2gui.runner import terminal
+
+
+@pytest.fixture
+def win(monkeypatch):
+    monkeypatch.setattr(osinfo, "IS_WINDOWS", True)
+    monkeypatch.delenv("S2G_HOME", raising=False)
+    return monkeypatch
+
+
+def test_venv_python_path_per_platform(win):
+    assert osinfo.venv_python(Path("/e")).as_posix().endswith("Scripts/python.exe")
+    win.setattr(osinfo, "IS_WINDOWS", False)
+    assert osinfo.venv_python(Path("/e")).as_posix().endswith("bin/python")
+    assert _venv_python(Path("/e")).as_posix().endswith("bin/python")
+
+
+def test_data_home_uses_localappdata(win, tmp_path):
+    win.setenv("LOCALAPPDATA", str(tmp_path))
+    assert osinfo.data_home() == tmp_path
+    assert data_dir() == tmp_path / "s2g"
+
+
+def test_process_group_options(win):
+    kw = osinfo.group_kwargs()
+    assert "creationflags" in kw and "start_new_session" not in kw
+    win.setattr(osinfo, "IS_WINDOWS", False)
+    assert osinfo.group_kwargs() == {"start_new_session": True}
+    assert osinfo.hide_console_kwargs() == {}
+
+
+def test_sandbox_is_off_on_windows_with_a_clear_reason(win):
+    sandbox.availability.cache_clear()
+    ok, why = sandbox.availability()
+    sandbox.availability.cache_clear()
+    assert not ok
+    assert "Windows has no sandbox" in why and "bubblewrap" not in why
+
+
+def test_stop_uses_taskkill_on_windows(win):
+    calls = []
+    win.setattr(subprocess, "run", lambda cmd, **kw: calls.append(cmd))
+    osinfo.kill_tree(1234)
+    assert calls == [["taskkill", "/PID", "1234", "/T", "/F"]]
+
+
+def test_stop_really_ends_a_script_and_its_child(tmp_path):
+    """Linux path of the same Stop button: the child process must die too."""
+    from s2gui.runner import ScriptRun, build_plan
+    from s2gui.analyzer import analyze
+    script = tmp_path / "hang.py"
+    script.write_text("import subprocess, sys, time\nsubprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\ntime.sleep(60)\n")
+    plan = build_plan(analyze(script), {})
+    run = ScriptRun(sys.executable, plan, on_output=lambda *a: None)
+    run.start()
+    import time
+    time.sleep(0.8)
+    run.stop(grace=1)
+    assert run.proc.wait(timeout=5) is not None
+
+
+def test_terminal_batch_file(win):
+    text = terminal.launcher_batch(["C:\\Py\\python.exe", "-u", "my tool.py"], {"PATH": "C:\\x", "K": "50%"},
+                                   Path("C:/work"), "tool.py", Path("C:/tmp/s"))
+    assert text.count("\r\n") == len(text.splitlines())          # real Windows line endings
+    assert 'set "K=50%%"' in text                                  # % is escaped for cmd
+    assert '"C:\\Py\\python.exe" "-u" "my tool.py"' in text
+    assert text.rstrip().endswith('del "%~f0"')                   # holds form values, deletes itself last
+    assert "rmdir /s /q" in text
+    assert terminal.find_terminal()[1] == ["/k"]
+
+
+def test_windows_installer_asset_is_found(win):
+    data = {"tag_name": "v9.0.0", "html_url": "https://x", "assets": [
+        {"name": "S2G-9.0.0-x86_64.AppImage", "browser_download_url": "https://a", "size": 1},
+        {"name": "S2G-9.0.0-windows-x64-setup.exe", "browser_download_url": "https://w", "size": 2},
+        {"name": "S2G-9.0.0-windows-x64.zip", "browser_download_url": "https://z", "size": 3}]}
+    import json
+    rel = updates.check("1.0.0", fetch=lambda url: json.dumps(data).encode())
+    assert rel.windows_url == "https://w"
+
+
+def test_install_kind_windows_bundle(win, tmp_path):
+    win.setattr(sys, "prefix", str(tmp_path))
+    win.delenv("APPIMAGE", raising=False)
+    assert updates.install_kind() != "windows"
+    (tmp_path / "S2G_BUNDLE").write_text("1")
+    assert updates.install_kind() == "windows"
+    assert updates.update_command("windows") == ""
+
+
+def test_start_menu_shortcut(win, tmp_path, monkeypatch):
+    from s2gui import gui
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    lnk = gui.launcher_paths()[0]
+    assert lnk.name == "S2G.lnk" and "Start Menu" in lnk.as_posix()
+    made = {}
+
+    def fake_run(cmd, env=None, **kw):
+        made.update(env)
+        lnk.write_bytes(b"x")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    assert gui.install_launcher() == lnk
+    assert made["S2G_ARGS"].endswith("-m s2gui gui")
+    assert made["S2G_ICON"].endswith("s2g.ico")
+    assert gui.remove_launcher() == [lnk] and not lnk.exists()
+
+
+def test_icon_for_windows_ships():
+    ico = Path(__file__).resolve().parent.parent / "s2gui" / "assets" / "s2g.ico"
+    assert ico.read_bytes()[:4] == b"\x00\x00\x01\x00"

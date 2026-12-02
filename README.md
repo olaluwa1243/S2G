@@ -57,6 +57,14 @@ The first time it opens, tick **Add S2G to my app menu** and it'll be in your la
 
 > 💡 For the sandbox, install bubblewrap once: `sudo apt install bubblewrap` (Debian, Ubuntu, Kali), `sudo dnf install bubblewrap` (Fedora) or `sudo pacman -S bubblewrap` (Arch).
 
+### Windows (beta)
+
+1. Download `S2G-<version>-windows-x64-setup.exe` from the [latest release](https://github.com/olaluwa1243/S2G/releases/latest) and run it. No admin needed. Prefer no installer? Unzip `S2G-<version>-windows-x64.zip` and double-click `Start S2G.vbs`.
+2. Windows may show a blue **"Windows protected your PC"** screen, because the installer isn't code-signed yet. Click **More info**, then **Run anyway**.
+3. Open **S2G** from the Start Menu.
+
+> ⚠️ **Windows is a beta.** There is **no sandbox on Windows yet** (bubblewrap is Linux only), so scripts run with your full access: only run tools you trust. The built-in terminal and man pages are Linux only too; interactive tools open in a normal Command Prompt window instead. Something broke? Press **💬 Feedback** in the app.
+
 ### pipx (if you already have Python 3.10+)
 
 ```bash

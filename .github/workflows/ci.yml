@@ -25,3 +25,30 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: python -m pytest -q
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install
+        run: pip install -e ".[dev,gui]"
+      - name: Windows tests (must pass)
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest -q tests/test_v130_windows.py
+      - name: S2G starts and reads a script
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python -c "from s2gui.gui import window; print('gui imports ok')"
+          Set-Content t.py "import argparse`np=argparse.ArgumentParser()`np.add_argument('--n',type=int)`np.parse_args()"
+          python -m s2gui analyze t.py
+        shell: pwsh
+      - name: Whole suite (informational, shows what still differs on Windows)
+        continue-on-error: true
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest -q --maxfail=30

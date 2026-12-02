@@ -12,6 +12,11 @@ m = re.search(rf"^## \[?v?{re.escape(version)}\]?[^\n]*\n(.*?)(?=^## |\Z)", text
 notes = m.group(1).strip() if m else ""
 install = """
 ---
-**Install:** download `S2G-{v}-x86_64.AppImage` below, then `chmod +x S2G-*.AppImage` and double-click it.
-Already have S2G? It updates itself: ℹ️ About → 🔄 Check for updates.""".format(v=version)
+**Linux:** download `S2G-{v}-x86_64.AppImage` below, then `chmod +x S2G-*.AppImage` and double-click it.
+Already have S2G? It updates itself: ℹ️ About → 🔄 Check for updates.
+
+**Windows (beta):** download `S2G-{v}-windows-x64-setup.exe` and run it (no admin needed), or unzip
+`S2G-{v}-windows-x64.zip` and double-click `Start S2G.vbs`. Windows may show a blue "protected your PC" screen
+because the installer isn't code-signed yet: click **More info → Run anyway**. There is no sandbox on Windows
+yet, so only run tools you trust.""".format(v=version)
 print((notes or f"S2G {version}") + "\n" + install)

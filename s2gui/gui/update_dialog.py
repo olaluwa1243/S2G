@@ -163,6 +163,11 @@ class UpdateDialog(QDialog):
                                 "swaps it in. Your apps and settings stay.")
         elif kind == "appimage":
             self.detail.setText(self.detail.text() + " Download the new AppImage from the release page.")
+        elif kind == "windows":
+            self.install_btn.setText("⬇ Download the new installer")
+            self.install_btn.show()
+            self.detail.setText(self.detail.text() + " Download the installer and run it. It updates S2G "
+                                "in place, and your apps and settings stay.")
         else:
             how = {"git": "You're running from a source checkout. Update it with:",
                    "pipx": "You installed with pipx. Update with:",
@@ -183,6 +188,11 @@ class UpdateDialog(QDialog):
     # ------------------------------------------------------------------ AppImage install
     def _install(self) -> None:
         rel = self.release
+        if rel and updates.install_kind() == "windows":
+            from PySide6.QtCore import QUrl
+            from PySide6.QtGui import QDesktopServices
+            QDesktopServices.openUrl(QUrl(rel.windows_url or rel.url))
+            return
         target = Path(os.environ.get("APPIMAGE", ""))
         if not rel or not rel.appimage_url or not target.is_file():
             return

@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QCheckBox, QDialog, QHBoxLayout, QLabel, QPushBut
 
 from .. import __version__
 from .. import sandbox as sb
+from .. import osinfo
 from . import ICON, launcher_paths, store, theme
 
 REPO = "https://github.com/olaluwa1243/S2G"
@@ -28,8 +29,9 @@ def system_info() -> str:
         f"Python {platform.python_version()} ({sys.executable})",
         f"PySide6 {PySide6.__version__}, Qt {qVersion()}",
         f"OS: {platform.platform()}",
-        f"Desktop: {os.environ.get('XDG_CURRENT_DESKTOP', '?')} / {os.environ.get('XDG_SESSION_TYPE', '?')}"
-        f" / Qt platform {QGuiApplication.platformName()}",
+        (f"Desktop: Windows / Qt platform {QGuiApplication.platformName()}" if osinfo.IS_WINDOWS else
+         f"Desktop: {os.environ.get('XDG_CURRENT_DESKTOP', '?')} / {os.environ.get('XDG_SESSION_TYPE', '?')}"
+         f" / Qt platform {QGuiApplication.platformName()}"),
         f"Sandbox: {'bubblewrap ready' if ok else 'off: ' + why}",
         f"Theme: {theme.current()} ({'dark' if theme.is_dark() else 'light'})",
         f"AppImage: {os.environ.get('APPIMAGE', 'no')}",
@@ -139,8 +141,8 @@ class WelcomeDialog(QDialog):
             lay.addSpacing(4)
         lay.addSpacing(8)
 
-        self.launcher_box = QCheckBox("Add S2G to my app menu")
-        has_menu = sys.platform.startswith("linux")
+        self.launcher_box = QCheckBox("Add S2G to my Start Menu" if osinfo.IS_WINDOWS else "Add S2G to my app menu")
+        has_menu = sys.platform.startswith("linux") or osinfo.IS_WINDOWS
         self.launcher_box.setVisible(has_menu and not launcher_paths()[0].exists())
         self.launcher_box.setChecked(True)
         lay.addWidget(self.launcher_box)

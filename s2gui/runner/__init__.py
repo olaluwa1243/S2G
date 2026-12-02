@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import os
 import shutil
-import signal
 import subprocess
 import tempfile
 import threading
@@ -21,6 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
+from .. import osinfo
 from .command import MissingValueError, Plan, build_plan, patch_constants
 from .crash import Crash, parse_traceback
 from .output import StderrFilter, strip_ansi
@@ -132,6 +132,7 @@ class ScriptRun:
         so the "fake a terminal" color switches are left out.
         """
         env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8",
+               **({"PYTHONUTF8": "1"} if osinfo.IS_WINDOWS else {}),  # Windows would otherwise open files as cp1252
                # the project's own packages must import from anywhere in it (tools/x.py -> import pkg)
                "PYTHONPATH": os.pathsep.join(dict.fromkeys(
                    [str(self.plan.cwd), str(self.project)]
@@ -170,7 +171,8 @@ class ScriptRun:
         self.proc = subprocess.Popen(
             cmd,
             cwd=str(self.plan.cwd), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE, env=env, start_new_session=True,  # own process group -> clean stop
+            stderr=subprocess.PIPE, env=env,
+            **osinfo.group_kwargs(),  # own process group -> clean stop
         )
         for fd, stream in ((self.proc.stdout, "out"), (self.proc.stderr, "err")):
             t = threading.Thread(target=self._reader, args=(fd, stream), daemon=True)
@@ -212,20 +214,14 @@ class ScriptRun:
         if not self.proc or self.proc.poll() is not None:
             return
         self._stopped = True
-        try:
-            pgid = os.getpgid(self.proc.pid)
-            os.killpg(pgid, signal.SIGINT)
+        pid, pgid = self.proc.pid, osinfo.process_group(self.proc.pid)
+        if not osinfo.IS_WINDOWS:                  # Linux: polite Ctrl+C first; Windows has no such thing
+            osinfo.kill_tree(pid, pgid=pgid)
             try:
                 self.proc.wait(timeout=grace)
             except subprocess.TimeoutExpired:
                 pass
-            # sweep: anything the script spawned (and left behind) goes too
-            try:
-                os.killpg(pgid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-        except ProcessLookupError:
-            pass
+        osinfo.kill_tree(pid, force=True, pgid=pgid)   # sweep: anything the script left behind goes too
 
     @property
     def running(self) -> bool:

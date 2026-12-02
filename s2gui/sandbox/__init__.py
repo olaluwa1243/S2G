@@ -24,6 +24,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 
+from .. import osinfo
 from ..analyzer.report import Report
 
 # python modules that mean "needs the internet"
@@ -98,6 +99,8 @@ def _tilde(p) -> str:
 @lru_cache(maxsize=1)
 def availability() -> tuple[bool, str]:
     """(usable, reason). Probes bwrap once, because some kernels block it."""
+    if osinfo.IS_WINDOWS:
+        return False, "Windows has no sandbox yet, so scripts run with your full access. Only run tools you trust."
     exe = shutil.which("bwrap")
     if not exe:
         return False, "bubblewrap isn't installed (sudo apt install bubblewrap)"

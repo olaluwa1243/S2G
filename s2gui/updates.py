@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Optional
 
-from . import __version__
+from . import __version__, osinfo
 
 REPO = "olaluwa1243/S2G"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
@@ -52,6 +52,7 @@ class Release:
     published: str = ""
     appimage_url: Optional[str] = None
     appimage_size: int = 0
+    windows_url: Optional[str] = None     # the Windows installer (.exe)
     newer: bool = False
     assets: list[str] = field(default_factory=list)
 
@@ -90,14 +91,23 @@ def check(current: str = __version__, fetch: Callable[[str], bytes] = _get) -> R
         if name.endswith(".AppImage") and arch in name and not rel.appimage_url:
             rel.appimage_url = a.get("browser_download_url")
             rel.appimage_size = int(a.get("size") or 0)
+        if name.lower().endswith(".exe") and "windows" in name.lower() and not rel.windows_url:
+            rel.windows_url = a.get("browser_download_url")
     rel.newer = is_newer(rel.version, current)
     return rel
 
 
 # ------------------------------------------------------------------ how it was installed
+def is_windows_bundle() -> bool:
+    """True when running from the Windows installer / portable zip (they carry a marker next to Python)."""
+    return osinfo.IS_WINDOWS and (Path(sys.prefix) / "S2G_BUNDLE").exists()
+
+
 def install_kind() -> str:
     if os.environ.get("APPIMAGE") and Path(os.environ["APPIMAGE"]).is_file():
         return "appimage"
+    if is_windows_bundle():
+        return "windows"
     if source_root() is not None:
         return "git"
     if "pipx" in Path(sys.prefix).parts or "pipx" in sys.prefix:
@@ -116,6 +126,8 @@ def update_command(kind: Optional[str] = None) -> str:
         return f"git -C {source_root()} pull"
     if kind == "pipx":
         return "pipx upgrade s2gui"
+    if kind == "windows":
+        return ""
     if kind == "pip":
         return f'{Path(sys.executable).name} -m pip install --upgrade "{PIP_SPEC}"'
     return ""

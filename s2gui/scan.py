@@ -91,7 +91,7 @@ def _project_name(d: Path) -> str:
 
 
 def _is_venv(d: Path) -> bool:
-    return (d / "pyvenv.cfg").exists() or (d / "bin" / "activate").exists()
+    return (d / "pyvenv.cfg").exists() or (d / "bin" / "activate").exists() or (d / "Scripts" / "activate.bat").exists()
 
 
 def _skip_dir(name: str) -> bool:

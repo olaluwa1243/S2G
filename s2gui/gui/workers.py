@@ -6,6 +6,7 @@ from typing import Optional
 
 from PySide6.QtCore import QObject, QThread, Signal
 
+from .. import osinfo
 from ..analyzer.report import Report
 from ..envbuilder import BlockedError, build_env
 from ..runner import Plan, ScriptRun
@@ -66,12 +67,12 @@ class RunBridge(QObject):
         super().__init__(parent)
         kw = dict(on_output=self.output.emit, on_waiting=self.waiting.emit, timeout=timeout,
                   sandbox=sandbox, project=project)
-        if pty:
+        if pty and not osinfo.IS_WINDOWS:
             from ..runner.pty_run import PtyRun
             self.run = PtyRun(python, plan, size=size, **kw)
         else:
             self.run = ScriptRun(python, plan, **kw)
-        self.pty = pty
+        self.pty = pty and not osinfo.IS_WINDOWS
 
     def write(self, data: bytes) -> None:
         """Keystrokes from the terminal panel."""

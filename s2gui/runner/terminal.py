@@ -15,6 +15,8 @@ import tempfile
 from pathlib import Path
 from typing import Optional
 
+from .. import osinfo
+
 # (binary, args that come before the command). Order = preference when nothing is configured.
 TERMINALS: list[tuple[str, list[str]]] = [
     ("x-terminal-emulator", ["-e"]),   # Debian/Kali: whatever the user picked as default
@@ -40,6 +42,8 @@ _TERMINAL_OWNED = {"TERM", "COLORTERM", "COLUMNS", "LINES", "TERM_PROGRAM", "TER
 
 def find_terminal() -> Optional[tuple[str, list[str]]]:
     """The terminal app to use: $TERMINAL if set, else the first one installed."""
+    if osinfo.IS_WINDOWS:
+        return (shutil.which("cmd.exe") or "cmd.exe"), ["/k"]
     pref = os.environ.get("TERMINAL", "").strip()
     if pref:
         parts = shlex.split(pref)
@@ -86,6 +90,25 @@ def launcher_script(cmd: list[str], env: dict[str, str], cwd: Path, title: str,
     return "\n".join(lines) + "\n"
 
 
+def launcher_batch(cmd: list[str], env: dict[str, str], cwd: Path, title: str,
+                   cleanup: Optional[Path] = None) -> str:
+    """The Windows version of launcher_script: a .cmd file that sets the environment, runs, and waits."""
+    def q(s: str) -> str:
+        return '"' + str(s).replace('"', '""') + '"'
+    keep = {k: v for k, v in env.items() if k not in _TERMINAL_OWNED and "=" not in k and "\n" not in v}
+    lines = ["@echo off", f"title S2G: {title}"]
+    for k, v in sorted(keep.items()):
+        lines.append('set "%s=%s"' % (k, v.replace(chr(34), "").replace("%", "%%")))
+    lines += [f"cd /d {q(cwd)}", f"echo S2G running {title}", "echo.", " ".join(q(c) for c in cmd),
+              "set CODE=%ERRORLEVEL%"]
+    if cleanup:
+        lines.append(f'rmdir /s /q {q(cleanup)}')
+    lines += ["echo.", "if %CODE%==0 (echo Finished.) else (echo Exited with code %CODE%.)",
+              "echo Press any key to close this window.", "pause >nul",
+              '(goto) 2>nul & del "%~f0"']   # last line: the file holds your form values, so it deletes itself
+    return "\r\n".join(lines) + "\r\n"
+
+
 class NoTerminalError(RuntimeError):
     pass
 
@@ -98,6 +121,12 @@ def open_in_terminal(cmd: list[str], env: dict[str, str], cwd: Path, title: str,
         raise NoTerminalError("No terminal app found. Install one (for example: sudo apt install qterminal) "
                               "or set the TERMINAL environment variable.")
     exe, args = term
+    if osinfo.IS_WINDOWS:
+        fd, path = tempfile.mkstemp(prefix="s2g-run-", suffix=".cmd")
+        with os.fdopen(fd, "w", newline="") as f:
+            f.write(launcher_batch(cmd, env, cwd, title, cleanup))
+        return subprocess.Popen([exe, "/k", path], cwd=str(cwd), stdin=subprocess.DEVNULL,
+                                creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0x10))
     folder = os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir()
     fd, path = tempfile.mkstemp(prefix="s2g-run-", suffix=".sh", dir=folder)
     with os.fdopen(fd, "w") as f:           # mkstemp: 0600, only you can read your form values
