@@ -3,6 +3,10 @@
 What's new in each version. The section for a version becomes its GitHub Release notes,
 and that's what S2G shows people in **🔄 Check for updates**, so write it for users.
 
+## 1.6.1
+
+- 🎮 Clearer crash messages when a tool needs an NVIDIA graphics card (or any missing system library) that your computer doesn't have, instead of a wall of technical text.
+
 ## 1.6.0
 
 - 🧰 **Tool shelf**: a hand-picked list of well-known open source tools (sqlmap, ffuf, nuclei, yt-dlp and more). Press **➕ Add** and S2G downloads it, checks it and builds its form. Every tool has a **source** link so you can see where it comes from first.

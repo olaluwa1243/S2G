@@ -97,3 +97,13 @@ def test_window_opens_shelf_and_adds(home):
     d.add_tool.connect(got.append)
     d.rows[0][1].click()
     assert got and got[0].startswith("https://github.com/")
+
+
+def test_crash_explains_missing_gpu_and_libraries():
+    from s2gui.runner import crash
+    tb = ("Traceback (most recent call last):\n  File \"x.py\", line 3, in <module>\n"
+          "pynvml.NVMLError_LibraryNotFound: NVML Shared Library Not Found\n")
+    c = crash.parse_traceback(tb, "x.py")
+    assert "NVIDIA" in c.explanation and c.line == 3
+    e, _ = crash.explain("OSError", "libfoo.so.1: cannot open shared object file: No such file or directory")
+    assert "libfoo.so.1" in e

@@ -41,6 +41,15 @@ def parse_traceback(stderr: str, script_name: str = "") -> Optional[Crash]:
 
 def explain(etype: str, detail: str) -> tuple[str, str]:
     d = detail
+    if "NVML" in etype or "NVML" in d or "libnvidia" in d or "libcuda" in d:
+        return ("The script wants an NVIDIA graphics card (GPU) and its driver, and this computer doesn't have one "
+                "that's usable. The tool has no fallback for that, so it stopped.",
+                "It will only work on a computer with an NVIDIA GPU and its driver installed. "
+                "If you do have one, install the NVIDIA driver and try again.")
+    m_lib = re.search(r"(lib[\w.+-]+\.so[\d.]*): cannot open shared object file", d)
+    if m_lib:
+        return (f'The script needs a system library, "{m_lib.group(1)}", that this computer doesn\'t have.',
+                "Install the program or driver that provides it (search for the file name), then run it again.")
     if etype in ("ModuleNotFoundError", "ImportError"):
         mod = re.search(r"'([^']+)'", d)
         name = mod.group(1) if mod else "a module"
