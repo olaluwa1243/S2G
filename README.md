@@ -4,9 +4,9 @@
 
 # S2G: Script to GUI
 
-**Run any Python tool without the terminal.**
+**Run any command line tool without the terminal.**
 
-Open a script or paste a GitHub link. S2G reads it, turns its options into a form,<br>
+Open a script, a program or paste a GitHub link. S2G reads it, turns its options into a form,<br>
 installs what it needs and runs it in a sandbox. No command line, no setup.
 
 [**⬇ Download for Windows**](#windows-beta) · [**⬇ Download for Linux**](#appimage-recommended-no-setup) · [What's new](CHANGELOG.md) · [Send feedback](mailto:oolayade@yahoo.com)
@@ -17,7 +17,7 @@ installs what it needs and runs it in a sandbox. No command line, no setup.
 
 ## Why
 
-Tons of great tools are Python scripts: security tools like sqlmap, downloaders, converters, scrapers, little scripts a friend wrote. Using them usually means reading `--help`, setting up a virtual environment, installing packages and getting every flag right.
+Tons of great tools are Python scripts (and Go, Rust, Node, Java or PHP programs): security tools like sqlmap, downloaders, converters, scrapers, little scripts a friend wrote. Using them usually means reading `--help`, setting up a virtual environment, installing packages and getting every flag right.
 
 S2G does all of that for you and gives the tool a proper window.
 
@@ -54,7 +54,7 @@ chmod +x S2G-*.AppImage
 ./S2G-*.AppImage
 ```
 
-The first time it opens, tick **Add S2G to my app menu** and it'll be in your launcher from then on. Updates install from inside the app (ℹ️ About → 🔄 Check for updates).
+The first time it opens, tick **Add S2G to my app menu** and it'll be in your launcher from then on. Updates install from inside the app: press **🔄 Update** at the bottom of the home screen.
 
 > 💡 For the sandbox, install bubblewrap once: `sudo apt install bubblewrap` (Debian, Ubuntu, Kali), `sudo dnf install bubblewrap` (Fedora) or `sudo pacman -S bubblewrap` (Arch).
 
@@ -62,7 +62,7 @@ The first time it opens, tick **Add S2G to my app menu** and it'll be in your la
 
 1. Download `S2G-<version>-windows-x64-setup.exe` from the [latest release](https://github.com/olaluwa1243/S2G/releases/latest) and run it. No admin needed. Prefer no installer? Unzip `S2G-<version>-windows-x64.zip` and double-click `Start S2G.vbs`.
 2. Windows may show a blue **"Windows protected your PC"** screen, because the installer isn't code-signed yet. Click **More info**, then **Run anyway**.
-3. Open **S2G** from the Start Menu.
+3. Open **S2G** from the Start Menu. Later updates install from inside the app (**🔄 Update**, bottom of the home screen).
 
 > ⚠️ **Windows is a beta.** There is **no sandbox on Windows yet** (bubblewrap is Linux only), so scripts run with your full access: only run tools you trust. The built-in terminal and man pages are Linux only too; interactive tools open in a normal Command Prompt window instead. Something broke? Press **💬 Feedback** in the app.
 
@@ -114,7 +114,7 @@ How it all works (analyzer, environments, sandbox, runner, packaging): [docs/DEV
 **Releasing:** update `CHANGELOG.md`, bump `version` in `pyproject.toml` and `s2gui/__init__.py`, then push a tag:
 
 ```bash
-git tag v1.3.0 && git push origin v1.3.0
+git tag v1.4.2 && git push origin v1.4.2   # use your new version
 ```
 
 GitHub Actions runs the tests, builds the AppImage and publishes the release. Every S2G out there shows the update within a day.
