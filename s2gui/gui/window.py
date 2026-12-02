@@ -666,6 +666,12 @@ class MainWindow(QMainWindow):
     def _fetched(self, got) -> None:
         self.home.set_fetching(False, f"✅ Got {got.source.title}. Saved in {got.folder}")
         self.home.link.clear()
+        from ..scan import looks_like_collection
+        if not got.obvious and looks_like_collection(got.folder):
+            # a shelf of separate scripts: show them all, instead of asking for one file
+            self.home.fetch_status.setText(f"✅ Got {got.source.title}: it's a collection, showing every tool in it…")
+            self.scan_folder(str(got.folder))
+            return
         path = got.best.path if got.obvious else self.pick_entry(got)
         if path:
             self.open_script(str(path))

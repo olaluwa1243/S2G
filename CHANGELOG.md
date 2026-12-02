@@ -3,6 +3,11 @@
 What's new in each version. The section for a version becomes its GitHub Release notes,
 and that's what S2G shows people in **🔄 Check for updates**, so write it for users.
 
+## 1.6.2
+
+- 📚 **Script collections now work.** Paste a repo that is a big shelf of separate scripts (like a "Python-Scripts" repo) and S2G lists every tool in it, with a ready/not-ready badge, instead of squashing it into one. Pin the ones you want straight from the list.
+- 🔎 Real single-program projects (with a `pyproject.toml` or a package) are still treated as one tool.
+
 ## 1.6.1
 
 - 🎮 Clearer crash messages when a tool needs an NVIDIA graphics card (or any missing system library) that your computer doesn't have, instead of a wall of technical text.

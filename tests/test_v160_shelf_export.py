@@ -107,3 +107,26 @@ def test_crash_explains_missing_gpu_and_libraries():
     assert "NVIDIA" in c.explanation and c.line == 3
     e, _ = crash.explain("OSError", "libfoo.so.1: cannot open shared object file: No such file or directory")
     assert "libfoo.so.1" in e
+
+
+def test_collection_repo_is_scanned_as_many_tools(tmp_path):
+    from s2gui import scan
+    root = tmp_path / "scripts"
+    for i in range(7):
+        d = root / f"Tool {i}"
+        d.mkdir(parents=True)
+        (d / "main.py").write_text("import argparse\np=argparse.ArgumentParser()\np.add_argument('--x')\np.parse_args()\n")
+    (root / "requirements.txt").write_text("requests\n")
+    assert scan.looks_like_collection(root)
+    res = scan.scan_folder(root)
+    assert len(res.tools) >= 7 and sum(t.ready for t in res.tools) >= 7
+
+
+def test_real_project_is_still_one_tool(tmp_path):
+    from s2gui import scan
+    root = tmp_path / "proj"
+    (root / "pkg").mkdir(parents=True)
+    (root / "pkg" / "__init__.py").write_text("")
+    (root / "pkg" / "cli.py").write_text("import argparse\np=argparse.ArgumentParser()\np.parse_args()\n")
+    (root / "pyproject.toml").write_text("[project]\nname='x'\n")
+    assert not scan.looks_like_collection(root)

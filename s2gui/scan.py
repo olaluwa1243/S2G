@@ -77,6 +77,34 @@ def is_project(d: Path) -> bool:
     return any((d / m).exists() for m in PROJECT_MARKERS)
 
 
+COLLECTION_MIN = 6
+
+
+def looks_like_collection(d: Path) -> bool:
+    """A repo that is a shelf of separate scripts (one folder each), not one program.
+
+    Not a package (no pyproject/setup/__init__), and at least COLLECTION_MIN subfolders that
+    each hold their own loose .py files."""
+    if any((d / m).exists() for m in ("pyproject.toml", "setup.py", "setup.cfg", "__init__.py")):
+        return False
+    n = 0
+    try:
+        subs = [x for x in d.iterdir() if x.is_dir() and not x.is_symlink()]
+    except OSError:
+        return False
+    for sub in subs:
+        if _skip_dir(sub.name) or _is_venv(sub) or (sub / "__init__.py").exists():
+            continue
+        try:
+            if any(f.suffix == ".py" for f in sub.iterdir() if f.is_file()):
+                n += 1
+        except OSError:
+            continue
+        if n >= COLLECTION_MIN:
+            return True
+    return False
+
+
 def _project_name(d: Path) -> str:
     """A downloaded repo's folder is 'owner__repo__ref'; its name is the repo's."""
     try:
@@ -116,7 +144,7 @@ def scan_folder(root: Path | str, log: Callable[[str], None] = lambda s: None,
             tools.append(Tool(best.path, name, best.score, best.reasons, project=d,
                               others=[e for e in entries[1:6] if e.score > 0]))
 
-    if is_project(root):
+    if is_project(root) and not looks_like_collection(root):
         add_project(root)
         files_seen = sum(1 for _ in root.rglob("*.py"))
     else:
