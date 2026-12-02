@@ -152,3 +152,31 @@ def test_file_needing_repo_falls_back_when_repo_unavailable(gh):
     r = analyze(got.best.path)
     assert "helpers" not in r.pip_packages  # known to be a repo file, never pip-installed
     assert intake.origin_of(got.best.path)["notes"]
+
+
+def test_other_language_projects_get_a_clear_message(gh):
+    FakeGitHub.routes["/gh/me/gotool/archive/HEAD.tar.gz"] = make_tar({
+        "go.mod": "module example.com/gotool\n", "main.go": "package main\nfunc main() {}\n"})
+    FakeGitHub.routes["/gh/me/nodetool/archive/HEAD.tar.gz"] = make_tar({
+        "package.json": "{}", "index.js": "console.log(1)\n"})
+    FakeGitHub.routes["/gh/me/plain/archive/HEAD.tar.gz"] = make_tar({"README.md": "hi\n"})
+    with pytest.raises(FetchError, match="looks like a Go project"):
+        fetch(parse_link("me/gotool"))
+    with pytest.raises(FetchError, match="JavaScript"):
+        fetch(parse_link("me/nodetool"))
+    with pytest.raises(FetchError, match="no Python scripts"):
+        fetch(parse_link("me/plain"))
+
+
+def test_version_flag(capsys):
+    import sys
+    from s2gui import __main__ as m, __version__
+    old = sys.argv
+    sys.argv = ["s2g", "--version"]
+    try:
+        with pytest.raises(SystemExit) as e:
+            m._main()
+    finally:
+        sys.argv = old
+    assert e.value.code == 0
+    assert __version__ in capsys.readouterr().out

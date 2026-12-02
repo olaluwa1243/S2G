@@ -537,7 +537,9 @@ def cmd_run(a: argparse.Namespace) -> int:
 
 
 def _main() -> None:
+    from . import __version__
     p = argparse.ArgumentParser(prog="s2g", description="S2G: run any Python tool without the terminal")
+    p.add_argument("--version", action="version", version=f"S2G {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     pa = sub.add_parser("analyze", help="show the health report")

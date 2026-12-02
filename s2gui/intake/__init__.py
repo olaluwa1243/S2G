@@ -489,6 +489,37 @@ def _reuse(src: Source, root: Path, log: Log) -> Optional[Fetched]:
     return Fetched(src, root, entries, list(info.get("notes") or []), 0, 0.0)
 
 
+# A file that gives away what a project is written in, checked in the repo's top folders.
+LANGUAGE_MARKERS = [
+    ("go.mod", "Go"), ("Cargo.toml", "Rust"), ("package.json", "JavaScript (Node)"),
+    ("composer.json", "PHP"), ("pom.xml", "Java"), ("build.gradle", "Java"),
+    ("build.gradle.kts", "Java"), ("Gemfile", "Ruby"),
+]
+
+
+def detect_other_language(root: Path) -> str:
+    """Name the language of a project that isn't Python, or "" when it can't tell."""
+    found: dict[str, str] = {}
+    for p in root.rglob("*"):
+        rel = p.relative_to(root)
+        if len(rel.parts) > 3 or any(d in SKIP_DIRS or d.startswith(".") for d in rel.parts[:-1]):
+            continue
+        for marker, lang in LANGUAGE_MARKERS:
+            if p.name == marker and p.is_file():
+                found.setdefault(lang, str(rel))
+    if found:  # the shallowest marker wins
+        return min(found, key=lambda lang: len(Path(found[lang]).parts))
+    return ""
+
+
+def _no_python_message(root: Path) -> str:
+    lang = detect_other_language(root)
+    if lang:
+        return (f"That looks like a {lang} project, and S2G only runs Python tools for now. "
+                "Try a Python one, like sherlock-project/sherlock.")
+    return "Downloaded it, but there are no Python scripts in there."
+
+
 def fetch(src: Source, log: Log = lambda s: None, cancel: Optional[threading.Event] = None,
           dest_root: Optional[Path] = None, fresh: bool = False) -> Fetched:
     """Download src into its own folder and list the scripts in it. Runs nothing."""
@@ -557,7 +588,7 @@ def fetch(src: Source, log: Log = lambda s: None, cancel: Optional[threading.Eve
     tmp.rename(root)
     entries = find_entries(root, src.repo, hint)
     if not entries:
-        raise FetchError("Downloaded it, but there are no Python scripts in there.")
+        raise FetchError(_no_python_message(root))
     log(f"✅ Downloaded {_mb(size)} in {time.time() - t0:.1f}s")
     return Fetched(src, root, entries, notes, size, time.time() - t0)
 
