@@ -232,6 +232,13 @@ def build_env(report: Report, log: Log = lambda s: None, allow_typosquats: bool 
               check_vulns: bool = True, extra_packages: Optional[list[str]] = None) -> EnvResult:
     t0 = time.time()
 
+    # not Python: there's nothing to install, the program brings what it needs
+    if getattr(report, "runtime", "python") != "python":
+        if not report.launcher:
+            why = next((b.message for b in report.bugs if b.blocking), "S2G doesn't know how to start this.")
+            return EnvResult(ok=False, error=why, seconds=time.time() - t0)
+        return EnvResult(ok=True, python=report.launcher[0], reused=True, seconds=time.time() - t0)
+
     # 0. refuse obvious traps before downloading anything
     typos = [f for f in report.security if f.category == "typosquat"]
     if typos and not allow_typosquats:

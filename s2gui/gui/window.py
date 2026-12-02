@@ -75,14 +75,14 @@ class HomePage(QWidget):
         lay.addWidget(self.update_banner, alignment=Qt.AlignmentFlag.AlignHCenter)
         lay.addSpacing(20)
 
-        self.open_btn = QPushButton("📂  Open a Python script…")
+        self.open_btn = QPushButton("📂  Open a tool…")
         self.open_btn.setMinimumHeight(56)
         self.open_btn.setStyleSheet("font-size: 16px; font-weight: bold;")
         self.open_btn.clicked.connect(self._pick)
         lay.addWidget(self.open_btn)
 
         drop_row = QHBoxLayout()
-        drop = QLabel("…or drag a .py file or a folder anywhere onto this window, or")
+        drop = QLabel("…or drag a script, program or folder anywhere onto this window, or")
         drop.setStyleSheet("color: gray; padding: 8px;")
         self.scan_btn = QPushButton("📁 Scan a folder for tools…")
         self.scan_btn.setFlat(True)
@@ -97,7 +97,7 @@ class HomePage(QWidget):
 
         link_row = QHBoxLayout()
         self.link = QLineEdit()
-        self.link.setPlaceholderText("…or paste a GitHub link: a repo, a .py file, or a gist")
+        self.link.setPlaceholderText("…or paste a GitHub link: a repo, a script, or a gist")
         self.link.setMinimumHeight(38)
         self.link.setClearButtonEnabled(True)
         self.link.returnPressed.connect(self._fetch)
@@ -261,8 +261,8 @@ class HomePage(QWidget):
             self.scan_cb(d)
 
     def _pick(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Open a Python script", str(Path.home()),
-                                              "Python scripts (*.py *.pyw);;All files (*)")
+        path, _ = QFileDialog.getOpenFileName(self, "Open a tool", str(Path.home()),
+                                              "Tools (*.py *.pyw *.js *.jar *.php);;All files (*)")
         if path:
             self.open_cb(path)
 

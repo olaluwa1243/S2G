@@ -22,7 +22,7 @@ from typing import Optional
 from ..analyzer.report import Report
 from .command import Plan, build_plan
 
-HELP_INTERFACES = {"argparse", "optparse", "click", "typer"}
+HELP_INTERFACES = {"argparse", "optparse", "click", "typer", "help"}
 MAN_SECTIONS = ("1", "8", "6")
 _OVERSTRIKE = re.compile(r".\x08")   # nroff bold/underline: "X\bX", "_\bX"
 

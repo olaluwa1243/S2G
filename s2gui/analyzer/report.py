@@ -17,7 +17,7 @@ class InputField:
     """One thing the user has to provide before (or while) the script runs."""
     name: str                      # internal id, e.g. "output" or "input_1"
     label: str                     # human label shown in the form
-    source: str                    # argparse | click | typer | sys.argv | input() | constant
+    source: str                    # argparse | click | typer | sys.argv | input() | constant | help
     widget: str                    # text | number | checkbox | dropdown | file | folder | password
     required: bool = False
     default: Any = None
@@ -26,7 +26,7 @@ class InputField:
     flag: Optional[str] = None     # CLI flag to pass, e.g. "--output" (None = positional)
     position: Optional[int] = None # positional index for argv / input() order
     multiple: bool = False         # nargs="+" / "*" or input() inside a loop
-    value_type: str = "str"        # str | int | float | bool | flagchoice
+    value_type: str = "str"        # str | int | float | bool | flagchoice | rawargs
     line: Optional[int] = None
     group: Optional[str] = None    # argparse mutually exclusive group id (only one may be used)
     flag_map: Optional[dict] = None  # flagchoice: shown choice -> CLI flag to pass
@@ -69,6 +69,8 @@ class Report:
     entry: Optional[str] = None      # a function to call: the file only defines main(), its installed command calls it
     options_from: Optional[str] = None  # the options live in another file (thin wrapper), e.g. pkg/cli.py
     interactive: list[str] = field(default_factory=list)  # why it needs a real terminal ("full-screen interface (curses)")
+    runtime: str = "python"          # python | program | node | java | php: what runs it
+    launcher: list[str] = field(default_factory=list)  # how to start a non-Python tool, e.g. ["/usr/bin/node", "cli.js"]
 
     # ---- derived summaries ----
     @property

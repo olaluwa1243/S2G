@@ -3,6 +3,15 @@
 What's new in each version. The section for a version becomes its GitHub Release notes,
 and that's what S2G shows people in **🔄 Check for updates**, so write it for users.
 
+## 1.4.0
+
+- 🧰 **Tools that aren't Python.** Go, Rust, Node.js, Java and PHP command line tools now get the same form as Python scripts. S2G reads the tool's own `--help`, so it works for most tools without special support.
+- ⬇️ **Paste a link to a Go or Rust project** (like ffuf) and S2G downloads the ready-made release for your computer. Nothing is built and nothing runs while downloading.
+- 🛡️ Downloaded programs run in the sandbox like everything else. Because S2G can't read a compiled program's code, they show a 🟡 medium risk badge. Reading a tool's `--help` also happens inside the sandbox, with no internet.
+- 📝 Every program form ends with **Other options**, for anything the form missed, typed exactly like in a terminal. Tools with commands (like `uv`) get a **Command** dropdown.
+- 🔎 Node.js, Java and PHP need to be installed (S2G tells you how if they aren't). Node and PHP projects with missing packages get a warning with the install command. S2G doesn't run `npm install` or `composer install` for you yet.
+- ℹ️ Not yet: building from source (a Go project with no release), web apps, and folder scan for non-Python tools.
+
 ## 1.3.2
 
 - 🧭 Paste a link to a project that isn't Python (like ffuf) and S2G now says what it is, for example "That looks like a Go project", instead of a confusing "no Python scripts" error.

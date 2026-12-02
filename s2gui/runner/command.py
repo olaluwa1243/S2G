@@ -28,6 +28,7 @@ class Plan:
     notes: list[str] = field(default_factory=list)
     module: Optional[str] = None # set -> run as `python -m module` from cwd (package scripts)
     entry: Optional[str] = None  # set -> import the script and call this function (see entry_code)
+    launcher: Optional[list[str]] = None  # set -> not Python: run launcher + args (a Go binary, node x.js, java -jar...)
 
 
 def package_mode(script: Path) -> Optional[tuple[Path, str]]:
@@ -146,6 +147,7 @@ def build_plan(report: Report, values: dict[str, Any], workdir: Optional[Path] =
     positionals: list[tuple[int, list[str]]] = []
     flags: list[str] = []
     answers: list[str] = []
+    raw_tail: list[str] = []
     constants: dict[str, Any] = {}
     notes: list[str] = []
 
@@ -178,6 +180,13 @@ def build_plan(report: Report, values: dict[str, Any], workdir: Optional[Path] =
         if v is None:
             continue  # optional and empty -> let the script use its own default
 
+        if f.value_type == "rawargs":  # "Other options": typed exactly as in a terminal
+            try:
+                raw_tail += shlex.split(str(v))
+            except ValueError as e:
+                raise ValueError(f'"{f.label}" has a quote that never closes ({e}).')
+            continue
+
         if f.value_type == "flagchoice":
             flag = (f.flag_map or {}).get(v)
             if flag is None:
@@ -205,6 +214,22 @@ def build_plan(report: Report, values: dict[str, Any], workdir: Optional[Path] =
         else:
             flags += [f.flag, str(v)]
 
+    native_tool = getattr(report, "runtime", "python") != "python"
+    if native_tool:
+        # a command word goes first ("tool scan --fast"); other positionals go last, because many
+        # tools (Go's flag package) stop reading options at the first plain word
+        ordered = sorted(positionals, key=lambda p: p[0])
+        first = [a for pos, vals in ordered if pos == 0 for a in vals]
+        last = [a for pos, vals in ordered if pos != 0 for a in vals]
+        args = first + flags + last + raw_tail
+        shown_args = ["••••" if a in {str(values.get(f.name)) for f in report.inputs
+                                       if f.widget == "password" and values.get(f.name) not in (None, "")} else a
+                      for a in args]
+        launcher = list(report.launcher)
+        face = [Path(launcher[0]).name] + [Path(x).name if os.path.isabs(x) else x for x in launcher[1:]]
+        return Plan(script=script, args=args, answers=[], cwd=script.parent,
+                    preview=" ".join(shlex.quote(x) for x in [*face, *shown_args]),
+                    notes=notes, launcher=launcher)
     args = [a for _, vals in sorted(positionals, key=lambda p: p[0]) for a in vals] + flags
 
     pkg = package_mode(script)

@@ -483,6 +483,9 @@ def _reuse(src: Source, root: Path, log: Log) -> Optional[Fetched]:
         hint = PurePosixPath(urllib.parse.urlparse(src.url).path).name
     entries = find_entries(root, src.repo, hint)
     if not entries:
+        from .. import native
+        entries = native.find_entries(root, src.repo)
+    if not entries:
         return None
     when = "today" if age < 86400 else f"{int(age // 86400)} day(s) ago"
     log(f"♻️  Using the copy downloaded {when} (add --fresh to download it again)")
@@ -518,6 +521,33 @@ def _no_python_message(root: Path) -> str:
         return (f"That looks like a {lang} project, and S2G only runs Python tools for now. "
                 "Try a Python one, like sherlock-project/sherlock.")
     return "Downloaded it, but there are no Python scripts in there."
+
+
+def _native_entries(src: Source, root: Path, notes: list[str], log: Log, cancel) -> list[Entry]:
+    """No Python in the project: look for a ready-to-run program, or download the latest release's."""
+    from .. import native
+    from ..native import releases
+    found = native.find_entries(root, src.repo)
+    if not found and src.kind == "repo" and detect_other_language(root):
+        try:
+            size, note = releases.fetch_release(src, root / "release", log, cancel)
+        except Cancelled:
+            raise
+        except FetchError as e:
+            raise FetchError(f"That looks like a {detect_other_language(root)} project. S2G runs Python scripts "
+                             f"and ready-made programs, and couldn't get one here: {e}") from None
+        notes.append(note)
+        try:  # keep the note with the download, so the next open shows it too
+            origin = root / ORIGIN_FILE
+            info = json.loads(origin.read_text())
+            info["notes"] = list(info.get("notes") or []) + [note]
+            origin.write_text(json.dumps(info, indent=2))
+        except (OSError, ValueError):
+            pass
+        found = native.find_entries(root, src.repo)
+    if not found:
+        raise FetchError(_no_python_message(root))
+    return found
 
 
 def fetch(src: Source, log: Log = lambda s: None, cancel: Optional[threading.Event] = None,
@@ -588,7 +618,7 @@ def fetch(src: Source, log: Log = lambda s: None, cancel: Optional[threading.Eve
     tmp.rename(root)
     entries = find_entries(root, src.repo, hint)
     if not entries:
-        raise FetchError(_no_python_message(root))
+        entries = _native_entries(src, root, notes, log, cancel)
     log(f"✅ Downloaded {_mb(size)} in {time.time() - t0:.1f}s")
     return Fetched(src, root, entries, notes, size, time.time() - t0)
 

@@ -123,6 +123,8 @@ def available() -> bool:
 # ---------------------------------------------------------------- suggestions
 def suggest(report: Report) -> Suggestion:
     s = Suggestion()
+    if getattr(report, "runtime", "python") != "python":
+        s.network.append("it's a program S2G can't read, and tools like this usually need the internet")
     imports = {d.import_name.split(".")[0] for d in report.dependencies}
     net = sorted(imports & NET_IMPORTS)
     if net:

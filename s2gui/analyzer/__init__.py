@@ -19,6 +19,9 @@ __all__ = ["analyze", "analyze_source", "Report", "InputField", "Finding", "Depe
 
 def analyze(path: str | Path) -> Report:
     path = Path(path)
+    from .. import native  # Go, Rust, Node, Java, PHP... read from their --help instead of their code
+    if native.is_native(path):
+        return native.analyze_native(path)
     source = path.read_text(encoding="utf-8", errors="replace")
     return analyze_source(source, path)
 

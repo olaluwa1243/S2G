@@ -54,7 +54,8 @@ def main(argv: list[str] | None = None) -> int:
         from PySide6.QtCore import QTimer
         QTimer.singleShot(2500, win.home.check_updates_quietly)
     from ..intake import looks_like_link
-    files = [a for a in argv if a.endswith((".py", ".pyw")) and Path(a).exists()]
+    files = [a for a in argv if not a.startswith("-") and Path(a).is_file()
+             and (a.endswith((".py", ".pyw")) or __import__("s2gui.native", fromlist=["x"]).is_native(a))]
     links = [a for a in argv if not Path(a).exists() and looks_like_link(a)]
     if files:
         win.open_script(files[0])

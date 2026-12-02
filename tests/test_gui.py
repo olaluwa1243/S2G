@@ -707,3 +707,22 @@ def test_ai_settings_dialog_tests_and_saves(app, tmp_path, monkeypatch):
     assert pump(lambda: "Couldn't reach" in d.status.text(), 20), d.status.text()
     d.save()
     assert ai.load().provider == "ollama"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the fake program is a shell script")
+def test_program_that_isnt_python_runs_from_the_window(win, tmp_path):
+    from test_v140 import SCRIPT
+    tool = tmp_path / "scan"
+    tool.write_text(SCRIPT)
+    tool.chmod(0o755)
+    win.open_script(str(tool))
+    assert win.stack.currentWidget() is win.script
+    assert win.script.report.runtime == "program"
+    ed = win.script.form.editors
+    assert {"command", "target", "count", "verbose", "extra_args"} <= set(ed)
+    ed["target"].set_value("x.test")
+    ed["verbose"].set_value(True)
+    win.script.run_btn.click()
+    assert win.stack.currentWidget() is win.runner
+    assert pump(lambda: finished(win), 120)
+    assert "ARGS:--target x.test --verbose" in win.runner.console.toPlainText(), win.runner.console.toPlainText()

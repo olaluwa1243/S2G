@@ -25,6 +25,7 @@ S2G does all of that for you and gives the tool a proper window.
 
 | | |
 |---|---|
+| 🧰 **Not only Python** (1.4) | Go, Rust, Node.js, Java and PHP command line tools get the same form, built from the tool's own `--help`. Paste a link to a project like [ffuf](https://github.com/ffuf/ffuf) and S2G downloads its ready-made release for your computer, no Go needed. |
 | 📝 **A form for every tool** | Reads argparse, optparse, click, typer, `sys.argv` and `input()` questions. Files get file pickers, choices get dropdowns, and big tools like sqlmap get collapsible sections and a search box. |
 | 📦 **Installs what it needs** | Each tool gets its own isolated environment, built automatically with [uv](https://github.com/astral-sh/uv). Your system Python stays clean. |
 | 🛡️ **Sandboxed** | Tools run inside [bubblewrap](https://github.com/containers/bubblewrap): they only see their own folder and the files you pick, with no internet unless you allow it. |
@@ -74,7 +75,7 @@ s2g install-launcher    # adds S2G to your app menu
 
 ## Use it
 
-1. **Open a tool:** pick a `.py` file, drop a file or folder on the window, or paste a GitHub link.
+1. **Open a tool:** pick a `.py` file (or a program, `.js`, `.jar` or `.php`), drop a file or folder on the window, or paste a GitHub link.
 2. **Read the report** on the left: what it needs, what it does, anything risky.
 3. **Fill in the form** and press **▶ Run**.
 4. **Pin it** if you'll use it again.
@@ -84,7 +85,8 @@ Prefer the terminal? Everything works there too:
 ```bash
 s2g run tool.py           # analyze, set up and run
 s2g analyze tool.py       # just the health report
-s2g scan ~/tools          # find every tool in a folder
+s2g run https://github.com/ffuf/ffuf   # a Go tool: S2G fetches its release
+s2g scan ~/tools          # find every Python tool in a folder
 s2g update                # check for a new version
 ```
 
