@@ -523,7 +523,7 @@ def _no_python_message(root: Path) -> str:
     return "Downloaded it, but there are no Python scripts in there."
 
 
-def _native_entries(src: Source, root: Path, notes: list[str], log: Log, cancel) -> list[Entry]:
+def _native_entries(src: Source, root: Path, notes: list[str], log: Log, cancel, sizes: list) -> list[Entry]:
     """No Python in the project: look for a ready-to-run program, or download the latest release's."""
     from .. import native
     from ..native import releases
@@ -537,6 +537,7 @@ def _native_entries(src: Source, root: Path, notes: list[str], log: Log, cancel)
             raise FetchError(f"That looks like a {detect_other_language(root)} project. S2G runs Python scripts "
                              f"and ready-made programs, and couldn't get one here: {e}") from None
         notes.append(note)
+        sizes.append(size)
         try:  # keep the note with the download, so the next open shows it too
             origin = root / ORIGIN_FILE
             info = json.loads(origin.read_text())
@@ -618,7 +619,9 @@ def fetch(src: Source, log: Log = lambda s: None, cancel: Optional[threading.Eve
     tmp.rename(root)
     entries = find_entries(root, src.repo, hint)
     if not entries:
-        entries = _native_entries(src, root, notes, log, cancel)
+        extra: list[int] = []
+        entries = _native_entries(src, root, notes, log, cancel, extra)
+        size += sum(extra)
     log(f"✅ Downloaded {_mb(size)} in {time.time() - t0:.1f}s")
     return Fetched(src, root, entries, notes, size, time.time() - t0)
 

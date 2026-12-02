@@ -64,6 +64,16 @@ def _label(name: str) -> str:
     return (text[:1].upper() + text[1:]) if text else name
 
 
+def _nice_label(stripped_flag: str, flag: str, desc: str) -> str:
+    """-u + 'Target URL' -> 'Target URL (-u)'. Tools like ffuf only give short flags (-u, -w, -mc)."""
+    if len(stripped_flag.replace("-", "")) <= 3 and desc:
+        first = re.split(r"[.;(]|\s(?:e\.g\.|eg\.)|\sfor example|,\s", desc, maxsplit=1)[0].strip()
+        first = re.sub(r"\s+(and|or|the|a|an|of|to|with)$", "", first, flags=re.I).strip()
+        if 3 <= len(first) <= 48:
+            return f"{first[:1].upper()}{first[1:]} ({flag})"
+    return _label(stripped_flag.replace("-", " "))
+
+
 def _section_title(line: str) -> Optional[str]:
     """'HTTP OPTIONS:' / 'Options:' / 'Flags:' at the start of a line."""
     s = line.rstrip()
@@ -216,7 +226,7 @@ def _make_field(flags: list[str], meta: str, choices, desc: str, section: Option
     if widget == "checkbox":
         vtype = "bool"
     return InputField(
-        name=name, label=_label(stripped_flag.replace("-", " ")), source="help", widget=widget,
+        name=name, label=_nice_label(stripped_flag, flag, desc), source="help", widget=widget,
         required=required, default=dval, choices=choices, help=desc, flag=flag, value_type=vtype,
         repeat=repeat and widget != "checkbox", section=section)
 

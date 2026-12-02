@@ -122,6 +122,14 @@ def test_parse_ffuf_style_no_metavars():
     assert f["-u"].section == "HTTP options" and f["-w"].section == "Input options"
 
 
+def test_short_flags_get_readable_labels():
+    f = by_flag(helpparse.parse(FFUF))
+    assert f["-u"].label == "Target URL (-u)"
+    assert f["-t"].label == "Number of concurrent threads (-t)"
+    assert f["-w"].label == "Wordlist file path (-w)"
+    assert helpparse.parse(COBRA).options[2].label == "Threads"     # long names keep their plain label
+
+
 def test_parse_cobra_commands_and_types():
     p = helpparse.parse(COBRA)
     f = by_flag(p)

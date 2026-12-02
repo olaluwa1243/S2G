@@ -3,6 +3,11 @@
 What's new in each version. The section for a version becomes its GitHub Release notes,
 and that's what S2G shows people in **🔄 Check for updates**, so write it for users.
 
+## 1.4.1
+
+- 🏷️ Programs with only short options (like ffuf's `-u`, `-w`, `-mc`) now get readable labels such as "Target URL (-u)", instead of "U" and "W".
+- 📏 The download summary now counts the release file too, not just the source code.
+
 ## 1.4.0
 
 - 🧰 **Tools that aren't Python.** Go, Rust, Node.js, Java and PHP command line tools now get the same form as Python scripts. S2G reads the tool's own `--help`, so it works for most tools without special support.
