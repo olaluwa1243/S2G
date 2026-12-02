@@ -138,3 +138,17 @@ class ExplainWorker(QThread):
             self.error.emit(str(e))
         except Exception as e:
             self.error.emit(f"{type(e).__name__}: {e}")
+
+
+class ToolInstallWorker(QThread):
+    """Installs a missing system program with winget without freezing the window."""
+    done = Signal(bool, str)
+
+    def __init__(self, tool: str, parent=None):
+        super().__init__(parent)
+        self.tool = tool
+
+    def run(self) -> None:
+        from .. import toolhints
+        ok, msg = toolhints.run_install(self.tool)
+        self.done.emit(ok, msg)

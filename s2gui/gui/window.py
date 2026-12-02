@@ -28,7 +28,7 @@ from .. import osinfo
 from .. import sandbox as sb
 from ..runner import results as rs
 from ..runner.output import strip_ansi
-from .workers import EnvWorker, FetchWorker, RunBridge
+from .workers import EnvWorker, FetchWorker, RunBridge, ToolInstallWorker
 
 RISK = {"low": ("🟢 Low risk", "#1f6f3f"), "medium": ("🟡 Medium risk", "#7a5a12"),
         "high": ("🔴 High risk", "#8b2c2c"), "critical": ("⛔ Critical risk", "#5c0f0f")}
@@ -524,6 +524,7 @@ class MainWindow(QMainWindow):
         self.runner.send_text.connect(lambda t, m: self.bridge and self.bridge.send(t, mask=m))
         self.runner.end_input.connect(lambda: self.bridge and self.bridge.end_input())
         self.runner.install_clicked.connect(self.install_and_rerun)
+        self.runner.tool_install_clicked.connect(self.install_tool)
         self.runner.allow_clicked.connect(self.allow_and_rerun)
         self.runner.explain_clicked.connect(self.explain_crash)
         self.last_result = None
@@ -825,6 +826,11 @@ class MainWindow(QMainWindow):
             return
         notes = []
         if env.missing_tools:
+            from .. import toolhints
+            for t in env.missing_tools:
+                if toolhints.install_argv(t):
+                    self.runner.offer_tool_install(t, toolhints.WINGET[t][1])
+                    break
             notes.append("Missing system tools (the script may fail without them):<br>" + "<br>".join(
                 f"• <b>{html.escape(t)}</b>: <code>{html.escape(h)}</code>" for t, h in env.missing_tools.items()))
         if env.vulnerabilities:
@@ -1024,6 +1030,15 @@ class MainWindow(QMainWindow):
         if self.script.report and pkg:
             store.add_extra_package(self.script.report.script, pkg)
             self.start_run()
+
+    def install_tool(self, tool: str) -> None:
+        if not tool:
+            return
+        self.runner.tool_btn.setEnabled(False)
+        self.runner.status.setText(f"⬇ Installing {tool}… this can take a few minutes. Windows may ask permission.")
+        self.tool_worker = ToolInstallWorker(tool, self)
+        self.tool_worker.done.connect(self.runner.tool_install_done)
+        self.tool_worker.start()
 
     def closeEvent(self, ev):
         if self.bridge and self.bridge.running:

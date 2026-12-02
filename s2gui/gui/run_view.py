@@ -165,6 +165,7 @@ class RunView(QWidget):
     send_text = Signal(str, bool)      # text, masked
     end_input = Signal()
     install_clicked = Signal(str)      # missing package to add
+    tool_install_clicked = Signal(str)  # missing system program to install with winget
     explain_clicked = Signal()
     allow_clicked = Signal(str, str)   # sandbox: kind (network|read|write), path
 
@@ -253,6 +254,9 @@ class RunView(QWidget):
         self.install_btn = QPushButton()
         self.install_btn.hide()
         self.install_btn.clicked.connect(lambda: self.install_clicked.emit(self.install_btn.property("pkg")))
+        self.tool_btn = QPushButton()
+        self.tool_btn.hide()
+        self.tool_btn.clicked.connect(lambda: self.tool_install_clicked.emit(self.tool_btn.property("tool")))
         self.allow_btn = QPushButton()
         self.allow_btn.hide()
         self.allow_btn.clicked.connect(lambda: self.allow_clicked.emit(
@@ -284,6 +288,7 @@ class RunView(QWidget):
         row.addWidget(self.back_btn)
         row.addWidget(self.details_btn)
         row.addWidget(self.install_btn)
+        row.addWidget(self.tool_btn)
         row.addWidget(self.allow_btn)
         row.addWidget(self.ai_btn)
         row.addStretch()
@@ -319,6 +324,7 @@ class RunView(QWidget):
         self.details_btn.hide()
         self.details_btn.setChecked(False)
         self.install_btn.hide()
+        self.tool_btn.hide()
         self.allow_btn.hide()
         self.ai_btn.hide()
         self.ai_btn.setEnabled(True)
@@ -533,6 +539,20 @@ class RunView(QWidget):
         self.install_btn.setText(f"Install “{pkg}” and run again")
         self.install_btn.setProperty("pkg", pkg)
         self.install_btn.show()
+
+    def offer_tool_install(self, tool: str, label: str) -> None:
+        self.tool_btn.setText(f"⬇ Install {label} for me")
+        self.tool_btn.setProperty("tool", tool)
+        self.tool_btn.setEnabled(True)
+        self.tool_btn.show()
+
+    def tool_install_done(self, ok: bool, msg: str) -> None:
+        if ok:
+            self.tool_btn.hide()
+            self.status.setText("✅ " + msg + " Press ▶ Run again.")
+        else:
+            self.tool_btn.setEnabled(True)
+            self.status.setText("⚠️ " + msg)
 
     def offer_explain(self) -> None:
         self.ai_btn.setText("🤖 Explain with AI")

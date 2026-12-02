@@ -23,6 +23,7 @@ from typing import Callable, Optional
 
 from .. import osinfo
 from ..analyzer.report import Report
+from .. import toolhints
 
 Log = Callable[[str], None]
 
@@ -120,7 +121,7 @@ def _short_reason(output: str) -> str:
         return "doesn't support this Python version"
     if "error: command" in low and "gcc" in low or "failed building wheel" in low \
             or "failed to build" in low:
-        return "needs to be compiled and system build tools are missing (try: sudo apt install build-essential python3-dev)"
+        return "needs to be compiled and system build tools are missing (" + toolhints.compiler_hint() + ")"
     if "could not resolve host" in low or "connection" in low and "error" in low or "network" in low:
         return "couldn't download it (check your internet connection)"
     for line in reversed(output.strip().splitlines()):
@@ -172,7 +173,7 @@ def check_tools(tools: list[str]) -> dict[str, str]:
         if prog.startswith("browser") or prog.startswith("a "):
             continue
         if shutil.which(prog) is None:
-            missing[prog] = APT_HINTS.get(prog, f"install '{prog}' with your package manager")
+            missing[prog] = toolhints.hint(prog, APT_HINTS)
     return missing
 
 

@@ -28,6 +28,7 @@ S2G does all of that for you and gives the tool a proper window.
 | 🧰 **Not only Python** (1.4) | Go, Rust, Node.js, Java and PHP command line tools get the same form, built from the tool's own `--help`. Paste a link to a project like [ffuf](https://github.com/ffuf/ffuf) and S2G downloads its ready-made release for your computer, no Go needed. |
 | 🧰 **Tool shelf** (1.6) | A hand-picked list of well-known open source tools. One click downloads one, checks it and builds its form. |
 | 💾 **Save results your way** (1.6) | Save output as text, Markdown, a web page, JSON or CSV, or let S2G auto-save every run to a folder. |
+| 🪟 **Windows friendly** (1.7) | Missing programs show a Windows install command, with an **Install it for me** button. S2G also checks scripts for things that only work on the other system. |
 | 🛠️ **Workshop** (1.5) | Write your own script and watch its form appear as you type. Start from a template, follow the live hints, press **Try it**. |
 | 📝 **A form for every tool** | Reads argparse, optparse, click, typer, `sys.argv` and `input()` questions. Files get file pickers, choices get dropdowns, and big tools like sqlmap get collapsible sections and a search box. |
 | 📦 **Installs what it needs** | Each tool gets its own isolated environment, built automatically with [uv](https://github.com/astral-sh/uv). Your system Python stays clean. |

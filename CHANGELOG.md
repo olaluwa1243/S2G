@@ -3,6 +3,13 @@
 What's new in each version. The section for a version becomes its GitHub Release notes,
 and that's what S2G shows people in **🔄 Check for updates**, so write it for users.
 
+## 1.7.0
+
+- 🪟 **Windows now tells you what a tool needs, in Windows words.** Missing programs like ffmpeg, git, Node.js, Java or nmap show a `winget install` command instead of a Linux `apt` one.
+- ⬇ **"Install it for me" button** (Windows with winget): S2G installs the missing program, refreshes its search path, and you press Run again. No restart needed.
+- 🧪 **Platform-aware checks.** On Windows, scripts that use Windows-only modules (winsound, msvcrt, win32api) are no longer wrongly blocked, and Linux-only ones (fcntl, termios, pwd, os.fork) are flagged with a clear message before they crash.
+- 🧰 Tools that need a C compiler point to the Microsoft C++ Build Tools on Windows.
+
 ## 1.6.2
 
 - 📚 **Script collections now work.** Paste a repo that is a big shelf of separate scripts (like a "Python-Scripts" repo) and S2G lists every tool in it, with a ready/not-ready badge, instead of squashing it into one. Pin the ones you want straight from the list.

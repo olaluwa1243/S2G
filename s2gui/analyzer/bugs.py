@@ -13,9 +13,13 @@ from typing import Optional
 
 from .astutil import build_import_map, literal, parent, resolve, src_line
 from .report import Finding
+from .. import osinfo
 
 _WIN_PATH = re.compile(r"^[A-Za-z]:[\\/]")
 _USER_PATH = re.compile(r"^(/home/[^/]+/|/Users/[^/]+/)")
+LINUX_ONLY_MODULES = {"fcntl", "termios", "pty", "pwd", "grp", "resource", "syslog"}
+LINUX_ONLY_CALLS = {"os.fork", "os.getuid", "os.geteuid", "os.getgid", "os.getpgid", "os.killpg", "os.setsid",
+                    "os.chown"}
 WINDOWS_ONLY_MODULES = {"winreg", "msvcrt", "winsound", "_winapi", "win32api", "win32con",
                         "win32gui", "win32com", "pythoncom", "wmi"}
 
@@ -167,7 +171,14 @@ def environment_findings(tree: ast.AST, lines: list[str], interface: str) -> lis
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             mods = [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module or ""]
             for m in mods:
-                if m.split(".")[0] in WINDOWS_ONLY_MODULES:
+                if osinfo.IS_WINDOWS and m.split(".")[0] in LINUX_ONLY_MODULES:
+                    top = isinstance(parent(node), ast.Module)
+                    out.append(Finding("linux-only", "error",
+                                       f'Uses "{m}", which only exists on Linux and Mac. '
+                                       + ("The script will crash the moment it starts on Windows."
+                                          if top else "This part won't work on Windows."),
+                                       node.lineno, src_line(lines, node.lineno), blocking=top))
+                elif not osinfo.IS_WINDOWS and m.split(".")[0] in WINDOWS_ONLY_MODULES:
                     top = isinstance(parent(node), ast.Module)
                     out.append(Finding("windows-only", "error",
                                        f'Uses "{m}", which only exists on Windows. '
@@ -176,7 +187,11 @@ def environment_findings(tree: ast.AST, lines: list[str], interface: str) -> lis
                                        node.lineno, src_line(lines, node.lineno), blocking=top))
         if isinstance(node, ast.Call):
             fn = resolve(node.func, aliases) or ""
-            if fn == "os.startfile":
+            if osinfo.IS_WINDOWS and fn in LINUX_ONLY_CALLS:
+                out.append(Finding("linux-only", "warning",
+                                   f"Uses {fn}(), which doesn't exist on Windows. This part will fail.",
+                                   node.lineno, src_line(lines, node.lineno)))
+            if fn == "os.startfile" and not osinfo.IS_WINDOWS:
                 out.append(Finding("windows-only", "warning",
                                    "Uses os.startfile(), which only works on Windows.",
                                    node.lineno, src_line(lines, node.lineno)))

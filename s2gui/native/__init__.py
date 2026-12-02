@@ -36,9 +36,9 @@ _MAGIC = (b"\x7fELF", b"MZ", b"\xfe\xed\xfa\xce", b"\xfe\xed\xfa\xcf", b"\xce\xf
 
 def _install_hint(kind: str) -> str:
     if osinfo.IS_WINDOWS:
-        return {"node": "Install Node.js from https://nodejs.org",
-                "java": "Install Java from https://adoptium.net",
-                "php": "Install PHP from https://windows.php.net"}.get(kind, "")
+        from .. import toolhints
+        c = toolhints.winget_command(kind)
+        return f"Install it with: {c}" if c else ""
     return {"node": "Install it with: sudo apt install nodejs   (Fedora: sudo dnf install nodejs)",
             "java": "Install it with: sudo apt install default-jre   (Fedora: sudo dnf install java-latest-openjdk)",
             "php": "Install it with: sudo apt install php-cli   (Fedora: sudo dnf install php-cli)"}.get(kind, "")
