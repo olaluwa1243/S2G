@@ -51,6 +51,7 @@ try {
 
     # 5. a quick self-test of the bundle: imports, and it can read a script
     $env:QT_QPA_PLATFORM = "offscreen"
+    $env:PYTHONUTF8 = "1"
     & $Py -c "import s2gui, PySide6; from s2gui.gui import window; print('imports ok', s2gui.__version__)"
     if ($LASTEXITCODE -ne 0) { throw "the bundled S2G doesn't start" }
     Set-Content -Path "$Work\t.py" -Value "import argparse`np = argparse.ArgumentParser()`np.add_argument('--n', type=int)`np.parse_args()"

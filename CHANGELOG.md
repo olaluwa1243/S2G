@@ -3,6 +3,10 @@
 What's new in each version. The section for a version becomes its GitHub Release notes,
 and that's what S2G shows people in **🔄 Check for updates**, so write it for users.
 
+## 1.3.1
+
+- 🪟 Fixed a Windows crash: the health report's box characters couldn't print in a Windows console. S2G now always prints UTF-8. This is the first version with the Windows installer and zip attached.
+
 ## 1.3.0
 
 - 🪟 **Windows (beta)**: S2G now runs on Windows 10 and 11. Installer or portable zip, Start Menu entry, Stop button, "Open in my terminal app" (Command Prompt) and update checks all work.

@@ -119,3 +119,13 @@ def test_start_menu_shortcut(win, tmp_path, monkeypatch):
 def test_icon_for_windows_ships():
     ico = Path(__file__).resolve().parent.parent / "s2gui" / "assets" / "s2g.ico"
     assert ico.read_bytes()[:4] == b"\x00\x00\x01\x00"
+
+
+def test_analyze_survives_a_cp1252_console(tmp_path):
+    """Windows consoles are cp1252: the health report's box characters must not crash it."""
+    import os
+    script = tmp_path / "t.py"
+    script.write_text("import argparse\np=argparse.ArgumentParser()\np.add_argument('--n',type=int)\np.parse_args()\n")
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"}
+    r = subprocess.run([sys.executable, "-m", "s2gui", "analyze", str(script)], capture_output=True, env=env)
+    assert r.returncode == 0, r.stderr.decode(errors="replace")[-400:]

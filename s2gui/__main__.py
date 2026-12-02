@@ -646,8 +646,18 @@ def _main() -> None:
         sys.exit(cmd_run(a))
 
 
+def _utf8_console() -> None:
+    """Windows consoles default to cp1252, which can't print the box and arrow characters S2G uses."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
+
+
 def main() -> None:
     """Entry point. Ctrl+C anywhere exits quietly instead of dumping a traceback."""
+    _utf8_console()
     try:
         _main()
     except KeyboardInterrupt:
