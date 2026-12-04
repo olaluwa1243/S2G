@@ -3,6 +3,10 @@
 What's new in each version. The section for a version becomes its GitHub Release notes,
 and that's what S2G shows people in **🔄 Check for updates**, so write it for users.
 
+## 1.7.4
+
+- 🔐 **Fixed "certificate verify failed" on some Windows PCs.** Pasting a GitHub link could end with `CERTIFICATE_VERIFY_FAILED: unable to get local issuer certificate` even though github.com opened fine in the browser (a missing root certificate, or an antivirus or company proxy re-signing web traffic). S2G now trusts the same certificates your computer and browser trust, for downloads, update checks, the Tool shelf and installing a tool's packages.
+
 ## 1.7.3
 
 - 🌿 **Tools with subcommands now get a proper form.** A CLI like `r2s scan <target>` or `tool export <file>` shows a **Command** dropdown, and only the options of the command you pick appear below it. Before, every command's options were piled into one list and shared names (like `target`) were duplicated. Options are passed in the order argparse expects: the tool's own options, then the command, then the command's options. Nested commands work too.

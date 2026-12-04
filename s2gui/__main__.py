@@ -664,6 +664,8 @@ def _utf8_console() -> None:
 def main() -> None:
     """Entry point. Ctrl+C anywhere exits quietly instead of dumping a traceback."""
     _utf8_console()
+    from . import tls
+    tls.setup()
     try:
         _main()
     except KeyboardInterrupt:

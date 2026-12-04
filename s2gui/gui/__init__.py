@@ -22,6 +22,8 @@ QUIET_QT = "qt.qpa.wayland.textinput=false;qt.qpa.services=false"
 
 def main(argv: list[str] | None = None) -> int:
     os.environ.setdefault("QT_LOGGING_RULES", QUIET_QT)
+    from .. import tls
+    tls.setup()  # github.com loads in the browser, so it has to load here too
     import faulthandler
     if sys.stderr is not None:
         faulthandler.enable()  # a native crash prints where it happened instead of just "bus error"

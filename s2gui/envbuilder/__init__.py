@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Optional
 
-from .. import osinfo
+from .. import osinfo, tls
 from ..analyzer.report import Report
 from .. import toolhints
 
@@ -96,7 +96,7 @@ def _run(cmd: list[str], log: Log, timeout: int = 900,
          env: Optional[dict[str, str]] = None) -> tuple[int, str]:
     """Run a command, stream its output to log, return (code, full output)."""
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                            env={**os.environ, "PIP_DISABLE_PIP_VERSION_CHECK": "1", **(env or {})},
+                            env={**os.environ, "PIP_DISABLE_PIP_VERSION_CHECK": "1", **tls.uv_env(), **(env or {})},
                             **osinfo.hide_console_kwargs())
     out = []
     start = time.time()
