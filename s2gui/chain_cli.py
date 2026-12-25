@@ -103,6 +103,26 @@ class Prepared:
     keymap: dict[str, str]   # chain field name -> the script's real field name
     preview: str = ""
     warnings: list[str] = field(default_factory=list)
+    inherited: dict = field(default_factory=dict)   # values taken from how the app was pinned
+
+
+_SECRETISH = re.compile(r"pass|key|token|secret|cookie|auth", re.I)
+_BIG_RANGE = re.compile(r"(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}/(?:\d|1[0-6])(?!\d)")
+
+
+def _range_problems(values: dict, inherited: dict, tag: str, problems: list[str], warnings: list[str]) -> None:
+    """A /0 to /16 network is 65 thousand to 4 billion addresses. If it came from the pinned app
+    (not typed in the chain) it is blocked: nobody chose it for this chain. If it is typed in the
+    chain it is only a warning."""
+    for k, v in values.items():
+        if not isinstance(v, str) or not _BIG_RANGE.search(v):
+            continue
+        hit = _BIG_RANGE.search(v).group(0)
+        if k in inherited:
+            problems.append(f"{tag}: the saved app has {k}={hit}, a huge range, and this chain doesn't set {k}. "
+                            f"Set it in the chain's step ({k}=...) so it only touches what you mean to scan.")
+        else:
+            warnings.append(f"{tag}: {k} is {hit}, a huge range. Make sure that is what you want.")
 
 
 def _app_for(name: str):
@@ -197,6 +217,10 @@ def preflight(chain: ch.Chain, params: dict[str, str], work: Path,
             problems.append(f"{tag}: {e}")
             continue
         values = {**(app.get("values") or {}), **filled}
+        inherited = {k: v for k, v in (app.get("values") or {}).items()
+                     if k not in filled and v not in ("", None, False) and not _SECRETISH.search(k)}
+        warn: list[str] = []
+        _range_problems(values, inherited, tag, problems, warn)
         try:
             plan = build_plan(report, values)
         except MissingValueError as e:
@@ -205,7 +229,8 @@ def preflight(chain: ch.Chain, params: dict[str, str], work: Path,
         except ValueError as e:
             problems.append(f"{tag}: {e}")
             continue
-        prepared.append(Prepared(i, app, keymap, plan.preview, _outside_warnings(report, values, work, tag)))
+        prepared.append(Prepared(i, app, keymap, plan.preview,
+                                 warn + _outside_warnings(report, values, work, tag), inherited))
     return problems, prepared
 
 
@@ -323,6 +348,8 @@ def cmd_run(a: argparse.Namespace, rec: dict) -> int:
         for pr, step in zip(prepared, chain.steps):
             print(f"  {pr.index}. {pr.app.get('icon', '🧩')} {pr.app['name']}")
             print(f"     ▶️  {pr.preview}")
+            if pr.inherited:
+                print("     ↳ from the saved app: " + ", ".join(f"{k}={v}" for k, v in pr.inherited.items()))
         print("\nLooks good. Run it for real by leaving off --dry-run.")
         return 0
 

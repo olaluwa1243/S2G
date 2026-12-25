@@ -47,26 +47,17 @@ class HomePage(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(40, 30, 40, 30)
 
-        from PySide6.QtGui import QIcon
-        from . import ICON
         self.top_space = QWidget()   # pushes everything to the middle while Home is still empty
         lay.addWidget(self.top_space, 1)
-        head = QHBoxLayout()
-        logo = QLabel()
-        logo.setPixmap(QIcon(str(ICON)).pixmap(56, 56))
-        title = QLabel("S2G")
-        title.setStyleSheet("font-size: 42px; font-weight: 800;")
-        head.addStretch(1)
-        head.addWidget(logo)
-        head.addSpacing(8)
-        head.addWidget(title)
-        head.addStretch(1)
-        sub = QLabel("Run any command line tool without the terminal.")
-        sub.setStyleSheet("font-size: 16px; color: gray;")
+        title = QLabel("What do you want to run?")
+        title.setProperty("role", "title")
+        sub = QLabel("Open any command line tool or script and get a form for it. No terminal needed.")
+        sub.setProperty("role", "muted")
         for w_ in (title, sub):
             w_.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
-        lay.addLayout(head)
-        lay.addWidget(sub, alignment=Qt.AlignmentFlag.AlignHCenter)
+        lay.addWidget(title)
+        lay.addWidget(sub)
+        lay.addSpacing(8)
         self.update_banner = QPushButton()
         self.update_banner.setCursor(Qt.CursorShape.PointingHandCursor)
         self.update_banner.setStyleSheet("QPushButton { background: #1f6f3f; color: white; border-radius: 6px;"
@@ -77,18 +68,17 @@ class HomePage(QWidget):
         lay.addSpacing(20)
 
         self.open_btn = QPushButton("📂  Open a tool…")
-        self.open_btn.setMinimumHeight(56)
-        self.open_btn.setStyleSheet("font-size: 16px; font-weight: bold;")
+        self.open_btn.setMinimumHeight(52)
+        self.open_btn.setProperty("primary", True)
         self.open_btn.clicked.connect(self._pick)
         lay.addWidget(self.open_btn)
 
         drop_row = QHBoxLayout()
         drop = QLabel("…or drag a script, program or folder anywhere onto this window, or")
-        drop.setStyleSheet("color: gray; padding: 8px;")
+        drop.setProperty("role", "muted")
         self.scan_btn = QPushButton("📁 Scan a folder for tools…")
         self.scan_btn.setFlat(True)
         self.scan_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.scan_btn.setStyleSheet("color: #3fb950; padding: 8px;")
         self.scan_btn.clicked.connect(self._pick_folder)
         drop_row.addStretch(1)
         drop_row.addWidget(drop)
@@ -96,13 +86,11 @@ class HomePage(QWidget):
         self.workshop_btn = QPushButton("🛠️ Workshop")
         self.workshop_btn.setFlat(True)
         self.workshop_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.workshop_btn.setStyleSheet("color: #3fb950; padding: 8px;")
         self.workshop_btn.setToolTip("Write your own script and watch its form appear as you type")
         drop_row.addWidget(self.workshop_btn)
         self.shelf_btn = QPushButton("🧰 Tool shelf")
         self.shelf_btn.setFlat(True)
         self.shelf_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.shelf_btn.setStyleSheet("color: #3fb950; padding: 8px;")
         self.shelf_btn.setToolTip("Well-known open source tools you can add in one click")
         drop_row.addWidget(self.shelf_btn)
         drop_row.addStretch(1)
@@ -125,14 +113,14 @@ class HomePage(QWidget):
         link_row.addWidget(self.cancel_btn)
         lay.addLayout(link_row)
         self.fetch_status = QLabel("Downloads are checked before anything runs.")
-        self.fetch_status.setStyleSheet("color: gray; font-size: 12px; padding: 4px;")
+        self.fetch_status.setProperty("role", "muted")
         self.fetch_status.setWordWrap(True)
         self.fetch_status.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         lay.addWidget(self.fetch_status)
         lay.addSpacing(10)
 
         self.apps_label = QLabel("Your apps")
-        self.apps_label.setStyleSheet("font-weight: bold;")
+        self.apps_label.setProperty("role", "h2")
         lay.addWidget(self.apps_label)
         self.apps = AppsGrid()
         lay.addWidget(self.apps)
@@ -142,16 +130,14 @@ class HomePage(QWidget):
         crow = QHBoxLayout(self.chains_row)
         crow.setContentsMargins(0, 0, 0, 0)
         self.chains_label = QLabel("Your chains")
-        self.chains_label.setStyleSheet("font-weight: bold;")
+        self.chains_label.setProperty("role", "h2")
         self.chain_new_btn = QPushButton("＋ New chain")
         self.chain_new_btn.setFlat(True)
         self.chain_new_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.chain_new_btn.setStyleSheet("color: #3fb950; padding: 2px 8px;")
         self.chain_new_btn.setToolTip("Link your saved apps: one runs, its file goes to the next. AI can draft it for you.")
         self.chain_n8n_btn = QPushButton("⚡ Automate with n8n")
         self.chain_n8n_btn.setFlat(True)
         self.chain_n8n_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.chain_n8n_btn.setStyleSheet("color: #3fb950; padding: 2px 8px;")
         self.chain_n8n_btn.setToolTip("Set up free n8n and let it run your chains on a schedule")
         self.chain_n8n_btn.clicked.connect(lambda: self._n8n())
         crow.addWidget(self.chains_label)
@@ -159,7 +145,7 @@ class HomePage(QWidget):
         crow.addWidget(self.chain_n8n_btn)
         self.chain_hint = QLabel("Run your saved apps one after another, passing results along. "
                                  "Describe it in plain English and AI drafts it.")
-        self.chain_hint.setStyleSheet("color: gray; font-size: 12px;")
+        self.chain_hint.setProperty("role", "muted")
         crow.addWidget(self.chain_hint)
         crow.addStretch(1)
         lay.addWidget(self.chains_row)
@@ -182,7 +168,7 @@ class HomePage(QWidget):
         lay.addWidget(self.bottom_space, 1)
         ok, why = sb.availability()
         frow = QHBoxLayout()
-        foot = QLabel(f"v{__version__}  ·  " + ("🛡️ sandbox ready (bubblewrap)" if ok else f"⚠️ no sandbox: {why}"))
+        self.foot = foot = QLabel(f"v{__version__}  ·  " + ("🛡️ sandbox ready (bubblewrap)" if ok else f"⚠️ no sandbox: {why}"))
         foot.setStyleSheet("color: #888; font-size: 11px;")
         self.ai_btn = QPushButton()
         self.ai_btn.setFlat(True)
@@ -552,11 +538,10 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("S2G: Script to GUI")
-        self.resize(1000, 700)
+        self.resize(1180, 780)
         self.setAcceptDrops(True)
 
         self.stack = QStackedWidget()
-        self.setCentralWidget(self.stack)
         self.home = HomePage(self.open_script, self.fetch_link, scan_cb=self.scan_folder)
         self.home.cancel_btn.clicked.connect(self.cancel_fetch)
         self.fetcher: Optional[FetchWorker] = None
@@ -566,6 +551,7 @@ class MainWindow(QMainWindow):
         self.workshop = WorkshopPage()
         for w in (self.home, self.script, self.runner, self.workshop):
             self.stack.addWidget(w)
+        self._build_shell()
         self.home.workshop_btn.clicked.connect(lambda: self.open_workshop())
         self.home.shelf_btn.clicked.connect(self.open_shelf)
         self.script.edit_btn.clicked.connect(self._edit_current)
@@ -596,6 +582,80 @@ class MainWindow(QMainWindow):
         self.bridge: Optional[RunBridge] = None
         self.plan = None
         self.go_home()
+
+    # ---------------------------------------------------------------- shell
+    def _build_shell(self) -> None:
+        """Sidebar on the left, pages on the right. The footer buttons live in the sidebar now."""
+        from PySide6.QtGui import QIcon, QKeySequence, QShortcut
+        from PySide6.QtWidgets import QFrame
+        from . import ICON
+        h = self.home
+        root = QWidget()
+        row = QHBoxLayout(root)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+        bar = QFrame()
+        bar.setObjectName("sidebar")
+        bar.setFixedWidth(224)
+        col = QVBoxLayout(bar)
+        col.setContentsMargins(12, 16, 12, 12)
+        col.setSpacing(2)
+        brand = QHBoxLayout()
+        logo = QLabel()
+        logo.setPixmap(QIcon(str(ICON)).pixmap(30, 30))
+        name = QLabel("S2G")
+        name.setStyleSheet("font-size: 20px; font-weight: 700;")
+        brand.addWidget(logo)
+        brand.addSpacing(6)
+        brand.addWidget(name)
+        brand.addStretch(1)
+        col.addLayout(brand)
+        col.addSpacing(14)
+
+        def nav(text: str, tip: str, fn, key: str = "") -> QPushButton:
+            b = QPushButton(text)
+            b.setToolTip(tip + (f"  ({key})" if key else ""))
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.clicked.connect(lambda _c=False: fn())
+            col.addWidget(b)
+            if key:
+                QShortcut(QKeySequence(key), self, activated=fn)
+            return b
+
+        self.nav_home = nav("🏠  Home", "Your apps and chains", self.go_home, "Ctrl+H")
+        self.nav_open = nav("📂  Open a tool", "Pick a script or program", h.open_btn.click, "Ctrl+O")
+        self.nav_chain = nav("🔗  New chain", "Link saved apps together", lambda: h.new_chain(), "Ctrl+N")
+        self.nav_auto = nav("⚡  Automation", "Set up n8n and let it run your chains", h._n8n)
+        self.nav_work = nav("🛠  Workshop", "Write a script and watch its form appear", h.workshop_btn.click)
+        self.nav_shelf = nav("🧰  Tool shelf", "Well-known open source tools, one click", h.shelf_btn.click)
+        self.nav_scan = nav("📁  Scan a folder", "Find tools in a folder", h.scan_btn.click)
+        for b in (h.scan_btn, h.workshop_btn, h.shelf_btn):
+            b.hide()                         # still there for code and tests; the sidebar owns them now
+        col.addStretch(1)
+        for b in (h.ai_btn, h.update_btn, h.theme_btn, h.feedback_btn, h.about_btn):
+            b.setParent(bar)
+            b.setStyleSheet("")
+            b.setFlat(False)
+            b.setProperty("quiet", True)
+            col.addWidget(b)
+        h.n8n_btn.hide()
+        h.foot.setParent(bar)
+        h.foot.setProperty("role", "muted")
+        h.foot.setStyleSheet("font-size: 11px; padding: 6px 12px;")
+        h.foot.setWordWrap(True)
+        col.addWidget(h.foot)
+        row.addWidget(bar)
+        row.addWidget(self.stack, 1)
+        self.setCentralWidget(root)
+        self.setMinimumSize(860, 600)
+        self.stack.currentChanged.connect(self._sync_nav)
+
+    def _sync_nav(self, *_a) -> None:
+        on = self.stack.currentWidget() is self.home
+        self.nav_home.setProperty("active", on)
+        st = self.nav_home.style()
+        st.unpolish(self.nav_home)
+        st.polish(self.nav_home)
 
     # ---------------------------------------------------------------- navigation
     def go_home(self) -> None:

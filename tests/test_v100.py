@@ -20,15 +20,15 @@ def test_settings_roundtrip(home):
 def test_theme_cycle_and_palette(qapp, home):
     from PySide6.QtGui import QPalette
     from s2gui.gui import store, theme
-    assert theme.current() == "system"
+    assert theme.current() == "dark"                 # dark is the default look
+    assert theme.cycle(qapp) == "system"
     assert theme.cycle(qapp) == "light"
     assert qapp.palette().color(QPalette.ColorRole.Window).lightness() > 150
     assert theme.cycle(qapp) == "dark"
     assert qapp.palette().color(QPalette.ColorRole.Window).lightness() < 60
     assert store.setting("theme") == "dark"
-    assert theme.cycle(qapp) == "system"
     store.set_setting("theme", "nonsense")
-    assert theme.current() == "system"
+    assert theme.current() == "dark"
     theme.apply(qapp, "light")
 
 
@@ -40,9 +40,9 @@ def test_home_footer_theme_and_about(qapp, home, monkeypatch):
     monkeypatch.setattr(AboutDialog, "exec", lambda self: shown.append(self) or 0)
     w = MainWindow()
     w.show()
-    assert "system" in w.home.theme_btn.text()
+    assert "dark" in w.home.theme_btn.text()
     w.home.theme_btn.click()
-    assert "light" in w.home.theme_btn.text() and store.setting("theme") == "light"
+    assert "system" in w.home.theme_btn.text() and store.setting("theme") == "system"
     w.home.about_btn.click()
     assert shown and "S2G" in shown[0].info.toPlainText()
     w.close()

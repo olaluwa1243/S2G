@@ -2,36 +2,14 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QGuiApplication, QPalette
+from PySide6.QtGui import QFont, QGuiApplication
 
-from . import store
+from . import design, store
 
-MODES = ("system", "light", "dark")
+MODES = ("dark", "system", "light")
 LABELS = {"system": "🌓 Theme: system", "light": "☀️ Theme: light", "dark": "🌙 Theme: dark"}
-ACCENT = "#2f81f7"
-
-
-def _dark() -> QPalette:
-    p = QPalette()
-    c = {
-        QPalette.ColorRole.Window: "#1e2227", QPalette.ColorRole.WindowText: "#e6e6e6",
-        QPalette.ColorRole.Base: "#16191d", QPalette.ColorRole.AlternateBase: "#22262c",
-        QPalette.ColorRole.ToolTipBase: "#2b3036", QPalette.ColorRole.ToolTipText: "#e6e6e6",
-        QPalette.ColorRole.PlaceholderText: "#7d8590", QPalette.ColorRole.Text: "#e6e6e6",
-        QPalette.ColorRole.Button: "#2b3036", QPalette.ColorRole.ButtonText: "#e6e6e6",
-        QPalette.ColorRole.BrightText: "#ff7b72", QPalette.ColorRole.Link: "#58a6ff",
-        QPalette.ColorRole.LinkVisited: "#bc8cff", QPalette.ColorRole.Highlight: ACCENT,
-        QPalette.ColorRole.HighlightedText: "#ffffff", QPalette.ColorRole.Light: "#3a4049",
-        QPalette.ColorRole.Midlight: "#30353c", QPalette.ColorRole.Mid: "#24282e",
-        QPalette.ColorRole.Dark: "#121417", QPalette.ColorRole.Shadow: "#000000",
-    }
-    for role, col in c.items():
-        p.setColor(role, QColor(col))
-    off = QPalette.ColorGroup.Disabled
-    for role in (QPalette.ColorRole.Text, QPalette.ColorRole.ButtonText, QPalette.ColorRole.WindowText):
-        p.setColor(off, role, QColor("#6e7681"))
-    p.setColor(off, QPalette.ColorRole.Button, QColor("#24282e"))
-    return p
+ACCENT = design.DARK["accent"]
+DEFAULT = "dark"
 
 
 def system_is_dark() -> bool:
@@ -42,8 +20,8 @@ def system_is_dark() -> bool:
 
 
 def current() -> str:
-    m = store.setting("theme", "system")
-    return m if m in MODES else "system"
+    m = store.setting("theme", DEFAULT)
+    return m if m in MODES else DEFAULT
 
 
 def is_dark(mode: str | None = None) -> bool:
@@ -54,13 +32,18 @@ def is_dark(mode: str | None = None) -> bool:
 def apply(app, mode: str | None = None) -> str:
     """Paint the whole app. Returns the mode used."""
     mode = mode or current()
+    dark = is_dark(mode)
+    t = design.tokens(dark)
     app.setStyle("Fusion")
-    app.setPalette(_dark() if is_dark(mode) else app.style().standardPalette())
+    if design.load_fonts():
+        app.setFont(QFont(design.FONT_FAMILY, 10))
+    app.setPalette(design.palette(t))
+    app.setStyleSheet(design.stylesheet(t))
     return mode
 
 
 def cycle(app) -> str:
-    """system -> light -> dark -> system, saved."""
+    """dark -> system -> light -> dark, saved."""
     mode = MODES[(MODES.index(current()) + 1) % len(MODES)]
     store.set_setting("theme", mode)
     apply(app, mode)

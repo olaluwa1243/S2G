@@ -28,11 +28,6 @@ def steps_text(rec: dict) -> str:
     return " → ".join(s["app"] if isinstance(s, dict) else str(s) for s in rec.get("steps", []))
 
 
-def tile_style() -> str:
-    return ("QToolButton { font-size: 13px; padding: 8px; border: 1px solid #888; border-radius: 10px; }"
-            " QToolButton:hover { border-color: #3fb950; }")
-
-
 # ── background helpers ────────────────────────────────────────────────────────────────
 
 class FuncWorker(QThread):
@@ -117,19 +112,12 @@ class ChainsGrid(QWidget):
             self.grid.setColumnStretch(c, 1)
         self.setVisible(bool(lst))
 
-    def _tile(self, rec: dict) -> QToolButton:
-        t = QToolButton()
-        t.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+    def _tile(self, rec: dict):
+        from .cards import Card
         status = STATUS_ICON.get({"failed": "crash"}.get(rec.get("last_status") or "", rec.get("last_status") or ""), "")
         last = f"{status} {time_ago(rec.get('last_run'))}".strip() if rec.get("last_run") else "never run"
-        steps = steps_text(rec)
-        if len(steps) > 40:
-            steps = steps[:39] + "…"
-        t.setText(f"{rec.get('icon', '🔗')}\n{rec['name']}\n{last}\n{steps}")
-        t.setToolTip(f"{steps_text(rec)}\nClick to run · right-click for more")
-        t.setMinimumSize(170, 130)
-        t.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        t.setStyleSheet(tile_style())
+        t = Card(rec.get("icon", "🔗"), rec["name"], last, steps_text(rec),
+                 f"{steps_text(rec)}\nClick to run · right-click for more")
         t.clicked.connect(lambda _c=False, i=rec["id"]: self.open_chain.emit(i))
         t.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         t.customContextMenuRequested.connect(lambda pos, i=rec["id"], w=t: self._menu(i, w.mapToGlobal(pos)))

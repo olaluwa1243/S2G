@@ -3,6 +3,15 @@
 What's new in each version. The section for a version becomes its GitHub Release notes,
 and that's what S2G shows people in **🔄 Check for updates**, so write it for users.
 
+## 1.11.0
+
+- 🎨 **A real design, finally.** S2G now has its own look: a dark pro console theme (the new default), a matching light theme, and one consistent set of colours, spacing and rounded corners across every window. Dark, Follow system and Light are still one click away at the bottom of the sidebar. If you picked a theme before, S2G keeps it.
+- 🧭 **Sidebar navigation.** Home, Open a tool, New chain, Automation, Workshop, Tool shelf and Scan a folder are always one click away on the left, with keyboard shortcuts: Ctrl+H, Ctrl+O, Ctrl+N. AI setup, Update, Theme, Feedback and About moved to the bottom of the sidebar, and the version footer can no longer get cut off on small windows.
+- 🗂️ **Cards instead of text stacks.** Your apps and chains are now proper cards: big icon, bold name, last run and result on quiet lines underneath.
+- 🔤 **One font everywhere.** S2G bundles the Inter font (SIL Open Font License), so it looks the same on Kali, Ubuntu, Windows and macOS.
+- ♿ **Readable by design.** Every text and background colour pair is tested against WCAG AA contrast, in both themes.
+- 🛡️ **Chains no longer inherit a huge scan range.** If a chain step doesn't set a field, it uses what the app was pinned with. Now, if that inherited value is a huge network range (like `10.0.0.0/0`), the chain refuses to run and tells you to set it in the step. A huge range typed straight into the chain only gets a warning. Dry runs also list which values each step inherits from its saved app.
+
 ## 1.10.0
 
 - 🔀 **Converters: one tool's output becomes the next tool's input.** New chain steps like `convert:hosts` read a file (a dnsrecon JSON, an nmap XML...) and pull out just the hostnames, IPs, URLs, emails, open ports, a JSON path, a CSV column or a pattern, one per line, ready for the next tool. No code is run. If a converter finds nothing, the chain stops there instead of scanning an empty list.

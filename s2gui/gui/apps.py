@@ -7,8 +7,8 @@ from pathlib import Path
 from typing import Optional
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QSizePolicy,
-                               QLineEdit, QMenu, QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QGridLayout, QLabel, QLineEdit, QMenu, QToolButton,
+                               QVBoxLayout, QWidget)
 
 from . import store
 
@@ -133,22 +133,15 @@ class AppsGrid(QWidget):
             self.grid.setColumnStretch(c, 1)
         self.setVisible(bool(lst))
 
-    def _tile(self, a: dict) -> QToolButton:
+    def _tile(self, a: dict):
+        from .cards import Card
         missing = not Path(a["script"]).is_file()
-        t = QToolButton()
-        t.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
         status = STATUS_ICON.get(a.get("last_status") or "", "")
         last = "⚠️ script missing" if missing else \
             f"{status} {time_ago(a.get('last_run'))}".strip()
         head = (a.get("last_headline") or "").strip()
-        if len(head) > 34:
-            head = head[:33] + "…"
-        t.setText(f"{a.get('icon', '🧩')}\n{a['name']}\n{last}" + (f"\n{head}" if head else ""))
-        t.setToolTip(f"{a['script']}\nClick to open · right-click for more")
-        t.setMinimumSize(170, 130)
-        t.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        t.setStyleSheet("QToolButton { font-size: 13px; padding: 8px; border: 1px solid #888;"
-                        " border-radius: 10px; } QToolButton:hover { border-color: #3fb950; }")
+        t = Card(a.get("icon", "🧩"), a["name"], last or "never run", head,
+                 f"{a['script']}\nClick to open · right-click for more")
         t.clicked.connect(lambda _c=False, i=a["id"]: self.open_app.emit(i))
         t.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         t.customContextMenuRequested.connect(lambda pos, i=a["id"], w=t: self._menu(i, w.mapToGlobal(pos)))
