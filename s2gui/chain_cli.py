@@ -51,6 +51,11 @@ def add_parsers(sub) -> None:
     pe.add_argument("--name", help="(add) name for the new chain")
     pe.add_argument("--replace", action="store_true", help="(add) overwrite a chain with the same name")
 
+    pa = sub.add_parser("app", help="look at or fix the values saved with an app")
+    pa.add_argument("action", choices=["show", "unset"])
+    pa.add_argument("name", help="the saved app")
+    pa.add_argument("fields", nargs="*", help="(unset) fields to forget")
+
     pr = sub.add_parser("run-chain", help="run a saved chain")
     pr.add_argument("name")
     run_opts(pr)
@@ -662,3 +667,47 @@ def cmd_recipe(a: argparse.Namespace) -> int:
         print("\nPin the tools you need (s2g pin ...) or choose with  --app ROLE=APP  and  --field ROLE.in=FIELD")
         return 2
     return _save_chain(ch.from_dict(fit.chain), a.replace, check_apps=True)
+
+
+# ── fixing the values saved with an app ───────────────────────────────────────────────
+
+HUGE_RE = re.compile(r"Step \d+ \((.+?)\): the saved app has (\w+)=")
+
+
+def unset_values(app_id: str, fields: list[str]) -> list[str]:
+    """Forget these saved values on an app. Returns the ones that were actually there."""
+    from .gui import store
+    app = store.app(app_id)
+    if not app:
+        return []
+    vals = dict(app.get("values") or {})
+    gone = [f for f in fields if f in vals]
+    for f in gone:
+        vals.pop(f)
+    if gone:
+        store.update_app(app_id, values=vals)
+    return gone
+
+
+def cmd_app(a: argparse.Namespace) -> int:
+    app, why = _app_for(a.name)
+    if not app:
+        print(f"❌ {why}")
+        return 2
+    vals = app.get("values") or {}
+    if a.action == "show":
+        print(f"{app.get('icon', '🧩')} {app['name']}  ({app['script']})")
+        for k, v in vals.items():
+            print(f"   {k} = {'••••' if _SECRETISH.search(k) else v}")
+        if not vals:
+            print("   no saved values")
+        return 0
+    if not a.fields:
+        print("❌ Which fields?  s2g app unset NAME field [field ...]")
+        return 2
+    gone = unset_values(app["id"], a.fields)
+    if not gone:
+        print(f"Nothing to do: {app['name']} has no saved {', '.join(a.fields)}. See what it has: s2g app show {app['name']}")
+        return 0
+    print(f"🧹 Cleared {', '.join(gone)} on {app['name']}. Its other saved values are untouched.")
+    return 0

@@ -647,6 +647,9 @@ def _main() -> None:
     elif a.cmd in ("chain", "run-chain"):
         from . import chain_cli
         sys.exit(chain_cli.cmd_chain(a))
+    elif a.cmd == "app":
+        from . import chain_cli
+        sys.exit(chain_cli.cmd_app(a))
     elif a.cmd == "recipe":
         from . import chain_cli
         sys.exit(chain_cli.cmd_recipe(a))

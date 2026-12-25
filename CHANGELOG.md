@@ -3,6 +3,10 @@
 What's new in each version. The section for a version becomes its GitHub Release notes,
 and that's what S2G shows people in **🔄 Check for updates**, so write it for users.
 
+## 1.12.1
+
+- 🧹 **One click out of the "huge range" block.** When a check refuses a chain because a saved app carries something like `target=10.0.0.0/0`, the run window now shows a button to clear that saved value and check again. On the command line: `s2g app show NAME` and `s2g app unset NAME field`.
+
 ## 1.12.0
 
 - 📖 **Recipes.** Ready-made chains that fit onto *your* tools. Click **📖 Recipes** in the sidebar, pick one (subdomains to port scan, crawl and check links, harvest emails and look them up...), and S2G matches each step to one of your saved apps and finds the right input and output fields. If it can't tell which field to use, it asks instead of guessing. On the command line: `s2g recipe list | show | add`. You can write your own recipe files too, see `docs/recipes.md`.

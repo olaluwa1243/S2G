@@ -199,3 +199,35 @@ def test_sidebar_has_recipes(home, qapp):
     from s2gui.gui.window import MainWindow
     w = MainWindow()
     assert w.nav_recipes.text().strip().endswith("Recipes")
+
+
+# ── 1.12.1: fixing an inherited huge range without leaving the window ─────────────────
+
+def test_app_unset_and_show(pinned, capsys):
+    from s2gui import chain_cli as cc
+    nm = next(a for a in store.apps() if a["name"] == "nmap")
+    store.update_app(nm["id"], values={"output_file": "x.txt", "target": "10.0.0.0/0"})
+    ns = lambda *a: cc.cmd_app(cli.build_parser().parse_args(["app", *a]))
+    assert ns("show", "nmap") == 0 and "10.0.0.0/0" in capsys.readouterr().out
+    assert ns("unset", "nmap") == 2                                   # needs a field name
+    assert ns("unset", "nmap", "target") == 0
+    assert store.app(nm["id"])["values"] == {"output_file": "x.txt"}  # only that one went
+    assert ns("unset", "nmap", "target") == 0 and "Nothing to do" in capsys.readouterr().out
+    assert ns("show", "nope") == 2
+
+
+def test_window_offers_to_clear_the_huge_range(pinned, qapp):
+    from s2gui.gui.chains import RunChainDialog
+    cmd("add", "recon-chain")
+    nm = next(a for a in store.apps() if a["name"] == "nmap")
+    store.update_app(nm["id"], values={"hosts_file": "", "target": "10.0.0.0/0"})
+    d = RunChainDialog(store.chains()[0]["id"])
+    d.log.setPlainText("   • Step 3 (nmap): the saved app has target=10.0.0.0/0, a huge range, and this chain doesn't set target.")
+    d._done(2, True)
+    assert d.fix_btn.isEnabled() and "target on nmap" in d.fix_btn.text() and not d.fix_btn.isHidden()
+    d._huge_hits()
+    from s2gui import chain_cli as cc
+    assert cc.unset_values(nm["id"], ["target"]) == ["target"]
+    d._done(0, True)
+    assert d.fix_btn.isHidden()
+    d.clock.stop()

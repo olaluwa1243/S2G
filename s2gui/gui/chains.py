@@ -259,6 +259,10 @@ class RunChainDialog(QDialog):
         self.stop_btn.setEnabled(False)
         self.open_btn = QPushButton("📁 Results folder")
         self.open_btn.setEnabled(bool(rec.get("last_work") and Path(rec["last_work"]).is_dir()))
+        self.fix_btn = QPushButton("")
+        self.fix_btn.setProperty("primary", True)
+        self.fix_btn.setVisible(False)
+        self.fix_btn.clicked.connect(self._fix_huge)
         self.report_btn = QPushButton("📄 Open report")
         self.report_btn.setEnabled(self._report_path() is not None)
         for b in (self.check_btn, self.run_btn, self.stop_btn, self.open_btn, self.report_btn):
@@ -273,6 +277,7 @@ class RunChainDialog(QDialog):
         self.status = QLabel("")
         self.status.setWordWrap(True)
         lay.addWidget(self.status)
+        lay.addWidget(self.fix_btn)
 
         self.steps_box = QVBoxLayout()
         self.steps_box.setSpacing(6)
@@ -458,8 +463,24 @@ class RunChainDialog(QDialog):
         if at_end:
             sb.setValue(sb.maximum())
 
+    def _huge_hits(self) -> list[tuple[str, str]]:
+        """(saved app name, field) pairs the check refused because of an inherited huge range."""
+        return sorted(set(chain_cli.HUGE_RE.findall(self.log.toPlainText())))
+
+    def _fix_huge(self) -> None:
+        by_name = {a["name"]: a for a in store.apps()}
+        for name, field in self._huge_hits():
+            if name in by_name:
+                chain_cli.unset_values(by_name[name]["id"], [field])
+        self.fix_btn.setVisible(False)
+        self.start(dry=True)
+
     def _done(self, code: int, dry: bool) -> None:
         self._busy(False)
+        hits = self._huge_hits() if code != 0 else []
+        self.fix_btn.setVisible(bool(hits))
+        if hits:
+            self.fix_btn.setText("🧹 Clear the saved " + ", ".join(f"{f} on {n}" for n, f in hits) + " and check again")
         if dry:
             self.status.setText("✅ Looks good. Nothing was run." if code == 0 else "❌ Not ready, see the Log tab.")
         else:
