@@ -22,6 +22,22 @@ BUNDLED = Path(__file__).parent / "assets" / "recipes.json"
 _ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,60}$")
 
 
+_DB_LIKE = re.compile(r"db|sql|database", re.I)
+
+
+def pick_out_field(slot: "Slot", names: list[str], outs: list[str], inf: str) -> str:
+    """The output field to use: one the recipe prefers by name, else the first that isn't a database."""
+    cands = [o for o in outs if o != inf]
+    for want in slot.out_prefer:
+        for o in cands:
+            if _norm(o) == _norm(want):
+                return o
+    for o in cands:
+        if not _DB_LIKE.search(o):
+            return o
+    return ""
+
+
 @dataclass
 class Slot:
     """One step that needs a tool of yours."""
@@ -31,6 +47,7 @@ class Slot:
     in_aliases: list[str]
     in_value: str
     out_value: str = ""
+    out_prefer: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -50,7 +67,8 @@ class Recipe:
             if "role" in s:
                 out.append(Slot(s["role"], s.get("label") or s["role"], [k.lower() for k in s.get("keywords", [])],
                                 [a.lower() for a in (s.get("in") or {}).get("aliases", [])],
-                                (s.get("in") or {}).get("value", ""), (s.get("out") or {}).get("value", "")))
+                                (s.get("in") or {}).get("value", ""), (s.get("out") or {}).get("value", ""),
+                                [x.lower() for x in (s.get("out") or {}).get("prefer", [])]))
         return out
 
 
@@ -189,7 +207,7 @@ def fit(recipe: Recipe, choice: dict[str, dict], name: str = "") -> Fit:
                             f"Its fields: {', '.join(names) or 'none'}.")
             continue
         values = {inf: slot.in_value}
-        outf = pick.get("out") or (outs[0] if outs else "")
+        outf = pick.get("out") or pick_out_field(slot, names, outs, inf)
         if slot.out_value and outf and outf in names and outf != inf:
             values[outf] = slot.out_value
         steps.append({"app": app["name"], "set": values})

@@ -176,6 +176,32 @@ def check_step(app: str, set_: dict) -> list[str]:
     return out
 
 
+def read_text(path: Path) -> str:
+    """The text of a result file. A SQLite database (dnsrecon's --db, for one) is read cell by cell,
+    never as raw bytes, which would glue neighbouring values together into fake hostnames.
+    Any other binary file is refused."""
+    head = path.read_bytes()[:4096]
+    if head.startswith(b"SQLite format 3\x00"):
+        import sqlite3
+        try:
+            con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+            try:
+                lines: list[str] = []
+                tables = [r[0] for r in con.execute("select name from sqlite_master where type='table'")]
+                for t in tables:
+                    for row in con.execute(f'select * from "{t}"'):
+                        lines += [str(c) for c in row if c is not None]
+                return "\n".join(lines)
+            finally:
+                con.close()
+        except sqlite3.Error as e:
+            raise ConvertError(f"{path.name} is a SQLite database S2G couldn't read ({e}).")
+    if b"\x00" in head:
+        raise ConvertError(f"{path.name} is a binary file, not text, JSON or CSV. Point the earlier step at a "
+                           f"text or JSON output field instead.")
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
 def run(kind: str, src: str, dst: str, arg: str, work: Path) -> int:
     """Convert src into dst (inside the work folder). Returns how many items were written."""
     s, d = Path(src), Path(dst)
@@ -187,7 +213,7 @@ def run(kind: str, src: str, dst: str, arg: str, work: Path) -> int:
         raise ConvertError(f"There is no file to read at {s}.")
     if s.stat().st_size > MAX_BYTES:
         raise ConvertError("That file is over 50 MB, which is too much to convert here.")
-    text = s.read_text(encoding="utf-8", errors="replace")
+    text = read_text(s)
     items = KINDS[kind][0](text, arg)
     if not items:
         raise ConvertError(f"Found no {kind} in {s.name}, so there is nothing to pass on.")

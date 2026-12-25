@@ -138,6 +138,19 @@ def _range_problems(values: dict, inherited: dict, tag: str, problems: list[str]
             warnings.append(f"{tag}: {k} is {hit}, a huge range. Make sure that is what you want.")
 
 
+def _lost_values(step, filled: dict, preview: str) -> list[str]:
+    """Fields the chain sets from a parameter or earlier result whose value is missing from the command."""
+    import shlex
+    lost = []
+    for k, raw in step.set.items():
+        v = filled.get(next((kk for kk in filled if kk == k or kk == k.replace("-", "_")), k))
+        if not isinstance(v, str) or not v or "{" not in raw:
+            continue
+        if v not in preview and shlex.quote(v) not in preview:
+            lost.append(k)
+    return lost
+
+
 def _app_for(name: str):
     from .__main__ import find_app
     hit = find_app(name)
@@ -241,6 +254,12 @@ def preflight(chain: ch.Chain, params: dict[str, str], work: Path,
             continue
         except ValueError as e:
             problems.append(f"{tag}: {e}")
+            continue
+        lost = _lost_values(step, filled, plan.preview)
+        if lost:
+            problems.append(f"{tag}: {', '.join(lost)} would not reach the command S2G runs "
+                            f"({plan.preview[:90]}...). That field may be ignored while another option is on. "
+                            f"Check it with: s2g app show {app['name']}")
             continue
         prepared.append(Prepared(i, app, keymap, plan.preview,
                                  warn + _outside_warnings(report, values, work, tag), inherited))

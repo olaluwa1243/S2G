@@ -3,6 +3,12 @@
 What's new in each version. The section for a version becomes its GitHub Release notes,
 and that's what S2G shows people in **🔄 Check for updates**, so write it for users.
 
+## 1.12.2
+
+- 🗄️ **Converters can read SQLite databases.** dnsrecon's `--db` output is a database, and reading it as raw bytes glued neighbouring values into fake hostnames (`klassroom.cvtxtv`). Converters now read it cell by cell. Any other binary file is refused with a clear message instead of producing nonsense.
+- 🎯 **Recipes pick a sensible output field.** They now prefer a JSON or plain output over a database field, so the next step gets something it can read.
+- 🛑 **A value that never reaches the command blocks the chain.** If a step sets a field from your parameter (like `domain={target}`) but that value doesn't appear in the command S2G would run, the check stops and says which field, instead of quietly scanning something else.
+
 ## 1.12.1
 
 - 🧹 **One click out of the "huge range" block.** When a check refuses a chain because a saved app carries something like `target=10.0.0.0/0`, the run window now shows a button to clear that saved value and check again. On the command line: `s2g app show NAME` and `s2g app unset NAME field`.

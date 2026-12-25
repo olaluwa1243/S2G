@@ -231,3 +231,62 @@ def test_window_offers_to_clear_the_huge_range(pinned, qapp):
     d._done(0, True)
     assert d.fix_btn.isHidden()
     d.clock.stop()
+
+
+# ── 1.12.2: what the first real dnsrecon run taught us ────────────────────────────────
+
+DNSLIKE = '''
+import argparse
+p = argparse.ArgumentParser()
+p.add_argument("--domain", required=True)
+p.add_argument("--db", help="save the results to this SQLite file")
+p.add_argument("--json", help="save the results to this JSON file")
+a = p.parse_args()
+'''
+
+
+def test_sqlite_is_read_cell_by_cell_not_as_bytes(tmp_path):
+    import sqlite3
+    from s2gui import convert
+    db = tmp_path / "subdomains.json"                       # a database wearing a .json name, like dnsrecon's --db
+    con = sqlite3.connect(db)
+    con.execute("create table data (id integer, domain text, type text, name text, address text)")
+    con.executemany("insert into data values (?,?,?,?,?)", [
+        (1, "klassroom.cv", "SOA", "hope.ns.cloudflare.com", "173.245.58.163"),
+        (2, "klassroom.cv", "A", "klassroom.cv", "193.181.212.65"), (3, "klassroom.cv", "TXT", "_dmarc.klassroom.cv", "v=DMARC1")])
+    con.commit(); con.close()
+    n = convert.run("hosts", str(db), str(tmp_path / "h.txt"), "", tmp_path)
+    got = (tmp_path / "h.txt").read_text().split()
+    assert n == len(got) and "hope.ns.cloudflare.com" in got and "klassroom.cv" in got
+    assert not any(h.startswith("klassroom.cv") and len(h) > 12 and "." not in h[12:] for h in got)   # no glued names
+    blob = tmp_path / "x.bin"
+    blob.write_bytes(b"\x00\x01\x02binary")
+    with pytest.raises(convert.ConvertError, match="binary"):
+        convert.run("hosts", str(blob), str(tmp_path / "o.txt"), "", tmp_path)
+
+
+def test_recipe_prefers_the_json_field_over_the_database(home):
+    d = home / "tools"
+    d.mkdir()
+    (d / "dnsrecon.py").write_text(DNSLIKE)
+    assert cli.cmd_pin(cli.build_parser().parse_args(["pin", str(d / "dnsrecon.py"), "--name", "dnsrecon",
+                                                      "--no-sandbox", "--i-trust-this"])) == 0
+    f = recipes.fit(recipes.get("recon-chain"), {"subdomains": {"app": "dnsrecon"}, "portscan": {"app": "dnsrecon"}})
+    first = f.chain["steps"][0]["set"] if f.chain else None
+    f2 = recipes.fit(recipes.get("recon-chain"), {"subdomains": {"app": "dnsrecon"}, "portscan": {"app": "dnsrecon", "in": "domain"}})
+    s0 = f2.chain["steps"][0]["set"]
+    assert s0 == {"domain": "{target}", "json": "{work}/subdomains.json"}, (s0, f.problems, first)
+
+
+def test_a_value_that_never_reaches_the_command_blocks_the_chain(home, capsys):
+    from s2gui import chains as ch
+    d = home / "tools"
+    d.mkdir()
+    # --domain is ignored whenever --list is on, so the preview omits it. Here: a field the plan drops.
+    (d / "t.py").write_text('import argparse\np = argparse.ArgumentParser()\np.add_argument("--x")\np.parse_args()\n')
+    cli.cmd_pin(cli.build_parser().parse_args(["pin", str(d / "t.py"), "--name", "t", "--no-sandbox", "--i-trust-this"]))
+    step = ch.Step("t", {"x": "{target}"})
+    assert chain_cli._lost_values(step, {"x": "example.com"}, "python t.py --x example.com") == []
+    assert chain_cli._lost_values(step, {"x": "example.com"}, "python t.py --other 1") == ["x"]
+    assert chain_cli._lost_values(ch.Step("t", {"x": "fixed"}), {"x": "fixed"}, "python t.py") == []   # literals are not checked
+    assert chain_cli._lost_values(step, {"x": "a b"}, "python t.py --x 'a b'") == []
