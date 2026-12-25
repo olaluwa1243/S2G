@@ -62,6 +62,15 @@ def kill_tree(pid: int, force: bool = False, pgid=None) -> None:
         pass
 
 
+def cli_python() -> str:
+    """The interpreter for running S2G's command line from the window: console flavour, so its
+    output can be read (pythonw has none)."""
+    exe = Path(sys.executable)
+    if IS_WINDOWS and exe.name.lower() == "pythonw.exe" and (exe.parent / "python.exe").exists():
+        return str(exe.parent / "python.exe")
+    return sys.executable
+
+
 def gui_python() -> str:
     """The interpreter to start S2G's window with (no console on Windows)."""
     exe = Path(sys.executable)

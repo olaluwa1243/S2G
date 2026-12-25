@@ -13,7 +13,7 @@ import re
 import shutil
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
@@ -45,6 +45,16 @@ def add_parsers(sub) -> None:
     pr = sub.add_parser("run-chain", help="run a saved chain")
     pr.add_argument("name")
     run_opts(pr)
+
+
+def cli_command(args: list[str]) -> list[str]:
+    """How the window runs `s2g <args>` as a child process, wherever S2G was installed from."""
+    import os
+    from . import osinfo
+    appimage = os.environ.get("APPIMAGE")
+    if appimage and Path(appimage).is_file():
+        return [appimage, *args]
+    return [osinfo.cli_python(), "-m", "s2gui", *args]
 
 
 # ── lookup ────────────────────────────────────────────────────────────────────────────
@@ -91,6 +101,7 @@ class Prepared:
     app: dict
     keymap: dict[str, str]   # chain field name -> the script's real field name
     preview: str = ""
+    warnings: list[str] = field(default_factory=list)
 
 
 def _app_for(name: str):
@@ -164,8 +175,36 @@ def preflight(chain: ch.Chain, params: dict[str, str], work: Path,
         except ValueError as e:
             problems.append(f"{tag}: {e}")
             continue
-        prepared.append(Prepared(i, app, keymap, plan.preview))
+        prepared.append(Prepared(i, app, keymap, plan.preview, _outside_warnings(report, values, work, tag)))
     return problems, prepared
+
+
+def _outside_warnings(report, values: dict, work: Path, tag: str) -> list[str]:
+    """Output paths (often inherited from how the app was pinned) that point outside the run
+    folder. The chain still runs; the files just won't be with the rest of the results."""
+    from .analyzer.inputs import is_output
+    out = []
+    try:
+        base = work.resolve()
+    except OSError:
+        return out
+    for f in report.inputs:
+        v = values.get(f.name)
+        if not v or not isinstance(v, str) or f.widget not in ("file", "folder", "text") or not is_output(f):
+            continue
+        if f.choices or not any(c in v for c in "/\\."):    # "json" in a format box is not a path
+            continue
+        p = Path(v).expanduser()
+        if not p.is_absolute():
+            out.append(f"{tag}: {f.label} is a relative path ({v}), so it lands wherever you run S2G from. "
+                       f"Use {{work}}/{Path(v).name} to keep it with the results.")
+            continue
+        try:
+            p.resolve().relative_to(base)
+        except ValueError:
+            out.append(f"{tag}: {f.label} writes to {v}, outside the run folder. "
+                       f"Use {{work}}/{p.name} to keep it with the results.")
+    return out
 
 
 # ── running ───────────────────────────────────────────────────────────────────────────
@@ -246,6 +285,9 @@ def cmd_run(a: argparse.Namespace, rec: dict) -> int:
         for p in problems:
             print(f"   • {p}")
         return 2
+    for pr in prepared:
+        for w in pr.warnings:
+            print(f"⚠️  {w}")
     if a.dry_run:
         print(f"\nDry run. Work folder would be: {work}\n")
         for pr, step in zip(prepared, chain.steps):
@@ -269,7 +311,11 @@ def cmd_run(a: argparse.Namespace, rec: dict) -> int:
         if a.timeout:
             argv += ["--timeout", str(a.timeout)]
         try:
-            return int(cli.cmd_run(parser.parse_args(argv)) or 0)
+            ns = parser.parse_args(argv)
+            code = int(cli.cmd_run(ns) or 0)
+            if getattr(ns, "stopped_by_user", False):
+                raise KeyboardInterrupt  # Ctrl+C is "stopped by you", not a crash
+            return code
         except EOFError:
             print("❌ This step wanted someone to type an answer, and a chain can't ask.")
             return 1

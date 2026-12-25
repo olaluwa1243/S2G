@@ -24,6 +24,7 @@ from .form import FormView
 from .run_view import RunView
 from .sandbox_panel import SandboxPanel
 from .apps import AppsGrid, PinDialog, guess_icon, suggest_name
+from .chains import ChainsGrid
 from .. import osinfo
 from .. import sandbox as sb
 from ..runner import results as rs
@@ -137,6 +138,32 @@ class HomePage(QWidget):
         lay.addWidget(self.apps)
         lay.addSpacing(6)
 
+        self.chains_row = QWidget()
+        crow = QHBoxLayout(self.chains_row)
+        crow.setContentsMargins(0, 0, 0, 0)
+        self.chains_label = QLabel("Your chains")
+        self.chains_label.setStyleSheet("font-weight: bold;")
+        self.chain_new_btn = QPushButton("＋ New chain")
+        self.chain_new_btn.setFlat(True)
+        self.chain_new_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.chain_new_btn.setStyleSheet("color: #3fb950; padding: 2px 8px;")
+        self.chain_new_btn.setToolTip("Link your saved apps: one runs, its file goes to the next. AI can draft it for you.")
+        crow.addWidget(self.chains_label)
+        crow.addWidget(self.chain_new_btn)
+        self.chain_hint = QLabel("Run your saved apps one after another, passing results along. "
+                                 "Describe it in plain English and AI drafts it.")
+        self.chain_hint.setStyleSheet("color: gray; font-size: 12px;")
+        crow.addWidget(self.chain_hint)
+        crow.addStretch(1)
+        lay.addWidget(self.chains_row)
+        self.chains = ChainsGrid()
+        lay.addWidget(self.chains)
+        lay.addSpacing(6)
+        self.chain_new_btn.clicked.connect(lambda: self.new_chain())
+        self.chains.open_chain.connect(self.open_chain)
+        self.chains.edit_chain.connect(lambda i: self.new_chain(i))
+        self.chains.changed.connect(self.refresh)
+
         self.recent_label = QLabel("Recent scripts")
         self.recent_label.setStyleSheet("font-weight: bold;")
         lay.addWidget(self.recent_label)
@@ -243,14 +270,30 @@ class HomePage(QWidget):
         AISettings(self).exec()
         self._ai_label()
 
+    def new_chain(self, edit_id: str | None = None) -> None:
+        from .chains import BuilderDialog
+        d = BuilderDialog(self, edit_id)
+        d.saved.connect(self.refresh)
+        d.exec()
+
+    def open_chain(self, chain_id: str) -> None:
+        from .chains import RunChainDialog
+        d = RunChainDialog(chain_id, self)
+        d.changed.connect(self.refresh)
+        d.exec()
+
     def refresh(self) -> None:
         self.apps.refresh()
         self.apps_label.setVisible(bool(store.apps()))
+        has_chains = bool(store.chains())
+        self.chains.refresh()
+        self.chains_row.setVisible(bool(store.apps()) or has_chains)
+        self.chain_hint.setVisible(not has_chains)
         self.recent.clear()
         items = store.recent()
         self.recent_label.setVisible(bool(items))
         self.recent.setVisible(bool(items))
-        empty = not items and not store.apps()
+        empty = not items and not store.apps() and not has_chains
         self.top_space.setVisible(empty)
         self.bottom_space.setVisible(empty)
         for p in items:

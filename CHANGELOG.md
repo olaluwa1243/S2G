@@ -3,6 +3,14 @@
 What's new in each version. The section for a version becomes its GitHub Release notes,
 and that's what S2G shows people in **🔄 Check for updates**, so write it for users.
 
+## 1.8.1
+
+- 🔗 **Chains now live on the Home screen.** A new **Your chains** row sits under Your apps. Click a chain to fill in its parameters, press **Run**, and watch the output live. Stop it any time, then open the results folder in one click. No terminal needed.
+- ✨ **Describe a chain in plain English.** Press **＋ New chain**, say what you want ("look up a domain's DNS, then scan the host"), and your AI drafts it from your saved apps. It only sees app names and field names, never the values you saved. S2G checks the draft (and asks the AI to fix mistakes once) and nothing is saved or run until you press Save. No AI set up? Write or edit the chain as plain JSON in the same window.
+- 🧪 **Check first** in the run window runs nothing and shows every command a chain would run.
+- ⚠️ **Dry runs warn about output paths outside the run folder**, for example an app pinned with `output_file=scan.txt`, and suggest `{work}/scan.txt`.
+- ⏹️ **Ctrl+C on a chain now says "Stopped by you"** instead of showing a crash code.
+
 ## 1.8.0
 
 - 🔗 **Chains: run saved apps one after another.** Pin your tools as apps, then link them: the first tool saves a file, the next one picks it up. Make one in the terminal:

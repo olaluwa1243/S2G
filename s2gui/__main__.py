@@ -540,6 +540,7 @@ def cmd_run(a: argparse.Namespace) -> int:
                   "warn" if (result.blocked is not None or gripe) else "ok")
         store.update_app(app["id"], last_run=_t.time(), last_status=status,
                          last_headline=head if status in ("ok", "stopped", "warn") else None)
+    a.stopped_by_user = bool(result.stopped_by_user)  # chains read this to tell Ctrl+C from a crash
     return result.exit_code
 
 
