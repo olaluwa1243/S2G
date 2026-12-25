@@ -6,14 +6,16 @@ import json
 import os
 import re
 import subprocess
+import time
 from pathlib import Path
 from typing import Callable, Optional
 
 from PySide6.QtCore import Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QFont, QTextCursor
-from PySide6.QtWidgets import (QCheckBox, QDialog, QFileDialog, QFormLayout, QGridLayout, QHBoxLayout,
-                               QLabel, QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QPushButton,
-                               QSizePolicy, QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QCheckBox, QDialog, QFileDialog, QFormLayout, QFrame, QGridLayout, QHBoxLayout,
+                               QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QProgressBar,
+                               QPushButton, QTableWidget, QTableWidgetItem, QTabWidget, QTextBrowser,
+                               QVBoxLayout, QWidget)
 
 from .. import ai, chain_ai, chain_cli, osinfo
 from .. import chains as ch
@@ -58,7 +60,7 @@ class ChainProcess(QThread):
         self.pgid = None
 
     def run(self) -> None:
-        env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"}
+        env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8", "S2G_EVENTS": "1"}
         try:
             self.proc = subprocess.Popen(chain_cli.cli_command(self.args), stdout=subprocess.PIPE,
                                          stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env,
@@ -158,8 +160,58 @@ class ChainsGrid(QWidget):
 
 # ── run dialog ────────────────────────────────────────────────────────────────────────
 
+STATE_ICON = {"waiting": "○", "running": "⏳", "ok": "✅", "failed": "💥", "skipped": "⏭️", "stopped": "⏹️"}
+
+
+def human_size(n: int) -> str:
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB":
+            return f"{n} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1024
+    return f"{n} B"
+
+
+class StepRow(QFrame):
+    """One step of a running chain: where it is, how long it took, what it left behind."""
+
+    def __init__(self, index: int, name: str, icon: str = "🧩", parent=None):
+        super().__init__(parent)
+        self.index = index
+        self.started = 0.0
+        self.setProperty("step", True)
+        self.setProperty("state", "waiting")
+        row = QHBoxLayout(self)
+        row.setContentsMargins(12, 8, 12, 8)
+        self.mark = QLabel(STATE_ICON["waiting"])
+        self.mark.setFixedWidth(26)
+        self.title = QLabel(f"<b>{index}. {icon} {name}</b>")
+        self.detail = QLabel("waiting")
+        self.detail.setProperty("role", "muted")
+        self.timing = QLabel("")
+        self.timing.setProperty("role", "muted")
+        row.addWidget(self.mark)
+        row.addWidget(self.title)
+        row.addWidget(self.detail, 1)
+        row.addWidget(self.timing)
+
+    def set_state(self, state: str, detail: str = "", seconds: Optional[float] = None) -> None:
+        self.setProperty("state", state)
+        self.mark.setText(STATE_ICON.get(state, "○"))
+        if detail or state != "running":
+            self.detail.setText(detail or {"waiting": "waiting", "running": "running…"}.get(state, ""))
+        if seconds is not None:
+            self.timing.setText(f"{seconds:.1f}s")
+        st = self.style()
+        st.unpolish(self)
+        st.polish(self)
+
+    def tick(self) -> None:
+        if self.property("state") == "running" and self.started:
+            self.timing.setText(f"{int(time.time() - self.started)}s")
+
+
 class RunChainDialog(QDialog):
-    """Fill in the parameters, check or run, and watch it happen."""
+    """Fill in the parameters, check or run, and watch every step: progress, results, report, log."""
     changed = Signal()
 
     def __init__(self, chain_id: str, parent=None):
@@ -168,12 +220,18 @@ class RunChainDialog(QDialog):
         rec = store.chain(chain_id) or {}
         self.rec = rec
         self.worker: Optional[ChainProcess] = None
+        self.rows: dict[int, StepRow] = {}
         self.setWindowTitle(f"{rec.get('icon', '🔗')} {rec.get('name', 'Chain')}")
-        self.resize(820, 620)
+        self.resize(900, 720)
         lay = QVBoxLayout(self)
-        head = QLabel(f"<b>{rec.get('name', '')}</b><br><span style='color:gray'>{steps_text(rec)}</span>")
-        head.setWordWrap(True)
-        lay.addWidget(head)
+        lay.setSpacing(10)
+        title = QLabel(f"{rec.get('icon', '🔗')}  {rec.get('name', '')}")
+        title.setProperty("role", "title")
+        sub = QLabel(rec.get("description") or steps_text(rec))
+        sub.setProperty("role", "muted")
+        sub.setWordWrap(True)
+        lay.addWidget(title)
+        lay.addWidget(sub)
 
         self.fields: dict[str, QLineEdit] = {}
         form = QFormLayout()
@@ -195,34 +253,154 @@ class RunChainDialog(QDialog):
         row = QHBoxLayout()
         self.check_btn = QPushButton("🧪 Check first (runs nothing)")
         self.run_btn = QPushButton("▶ Run")
+        self.run_btn.setProperty("primary", True)
         self.run_btn.setDefault(True)
         self.stop_btn = QPushButton("⏹ Stop")
         self.stop_btn.setEnabled(False)
         self.open_btn = QPushButton("📁 Results folder")
         self.open_btn.setEnabled(bool(rec.get("last_work") and Path(rec["last_work"]).is_dir()))
-        self.report_btn = QPushButton("📄 Report")
+        self.report_btn = QPushButton("📄 Open report")
         self.report_btn.setEnabled(self._report_path() is not None)
         for b in (self.check_btn, self.run_btn, self.stop_btn, self.open_btn, self.report_btn):
-            b.setMinimumHeight(34)
+            b.setMinimumHeight(36)
             row.addWidget(b)
         lay.addLayout(row)
+
+        self.bar = QProgressBar()
+        self.bar.setTextVisible(False)
+        self.bar.setFixedHeight(8)
+        lay.addWidget(self.bar)
         self.status = QLabel("")
         self.status.setWordWrap(True)
         lay.addWidget(self.status)
+
+        self.steps_box = QVBoxLayout()
+        self.steps_box.setSpacing(6)
+        lay.addLayout(self.steps_box)
+        self._plan_from_record()
+
+        self.tabs = QTabWidget()
+        self.table = QTableWidget(0, 3)
+        self.table.setHorizontalHeaderLabels(["Step", "File", "Size"])
+        hh = self.table.horizontalHeader()
+        hh.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        hh.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        hh.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.verticalHeader().setVisible(False)
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.table.setToolTip("Double-click a file to open it")
+        self.table.cellDoubleClicked.connect(self._open_file)
+        self.report_view = QTextBrowser()
+        self.report_view.setOpenExternalLinks(True)
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
-        self.log.setFont(QFont("monospace"))
         self.log.setMaximumBlockCount(5000)
-        lay.addWidget(self.log, 1)
+        self.tabs.addTab(self.table, "Results")
+        self.tabs.addTab(self.report_view, "Report")
+        self.tabs.addTab(self.log, "Log")
+        lay.addWidget(self.tabs, 1)
+        self._load_report()
         close = QPushButton("Close")
         close.clicked.connect(self.close)
         lay.addWidget(close, alignment=Qt.AlignmentFlag.AlignRight)
 
+        self.clock = QTimer(self)
+        self.clock.timeout.connect(lambda: [r.tick() for r in self.rows.values()])
+        self.clock.start(1000)
+        self._files: dict[int, list[str]] = {}
         self.check_btn.clicked.connect(lambda: self.start(dry=True))
         self.run_btn.clicked.connect(lambda: self.start(dry=False))
         self.stop_btn.clicked.connect(self.stop)
         self.open_btn.clicked.connect(self.open_results)
         self.report_btn.clicked.connect(self.open_report)
+
+    # -- step rows
+    def _clear_rows(self) -> None:
+        for r in self.rows.values():
+            r.hide()
+            r.setParent(None)
+            r.deleteLater()
+        self.rows = {}
+
+    def _plan_from_record(self) -> None:
+        self._clear_rows()
+        for i, s in enumerate(self.rec.get("steps", []), 1):
+            name = s["app"] if isinstance(s, dict) else str(s)
+            is_conv = name.startswith("convert:")
+            self._add_row(i, name.replace("convert:", "convert ") if is_conv else name, "🔀" if is_conv else "🧩")
+
+    def _add_row(self, i: int, name: str, icon: str) -> None:
+        r = StepRow(i, name, icon)
+        self.rows[i] = r
+        self.steps_box.addWidget(r)
+
+    def _event(self, ev: dict) -> None:
+        kind = ev.get("e")
+        if kind == "plan":
+            self._clear_rows()
+            for s in ev.get("steps", []):
+                self._add_row(s["i"], s.get("app", ""), s.get("icon", "🧩"))
+            self.bar.setRange(0, max(1, len(self.rows)))
+            self.bar.setValue(0)
+        elif kind == "start" and ev.get("i") in self.rows:
+            r = self.rows[ev["i"]]
+            r.started = time.time()
+            r.set_state("running", "running…", 0.0)
+            self.status.setText(f"Running step {ev['i']} of {len(self.rows)}…")
+        elif kind == "end" and ev.get("i") in self.rows:
+            st = ev.get("status", "ok")
+            self.rows[ev["i"]].set_state(st, {"ok": "done", "failed": "failed", "stopped": "stopped"}.get(st, ""),
+                                         ev.get("seconds"))
+            self.bar.setValue(sum(1 for r in self.rows.values() if r.property("state") in ("ok", "failed", "stopped")))
+        elif kind == "done":
+            for s in ev.get("steps", []):
+                r = self.rows.get(s["i"])
+                if not r:
+                    continue
+                files = s.get("files") or []
+                self._files[s["i"]] = files
+                if s["status"] == "skipped":
+                    r.set_state("skipped", s.get("note") or "skipped")
+                elif s["status"] == "failed":
+                    r.set_state("failed", s.get("note") or "failed", s.get("seconds"))
+                elif files:
+                    shown = ", ".join(Path(f).name for f in files[:2]) + (" …" if len(files) > 2 else "")
+                    r.set_state(s["status"], "→ " + shown, s.get("seconds"))
+            self._fill_results(ev.get("steps", []))
+
+    def _fill_results(self, steps: list[dict]) -> None:
+        self.table.setRowCount(0)
+        for s in steps:
+            for f in s.get("files") or []:
+                n = self.table.rowCount()
+                self.table.insertRow(n)
+                try:
+                    size = human_size(Path(f).stat().st_size)
+                except OSError:
+                    size = "?"
+                for c, text in enumerate((f"{s['i']}. {s['app']}", Path(f).name, size)):
+                    it = QTableWidgetItem(text)
+                    if c == 1:
+                        it.setData(Qt.ItemDataRole.UserRole, f)
+                        it.setToolTip(f)
+                    self.table.setItem(n, c, it)
+        if self.table.rowCount():
+            self.tabs.setCurrentIndex(0)
+
+    def _open_file(self, row: int, _col: int) -> None:
+        it = self.table.item(row, 1)
+        if it and it.data(Qt.ItemDataRole.UserRole):
+            QDesktopServices.openUrl(QUrl.fromLocalFile(it.data(Qt.ItemDataRole.UserRole)))
+
+    def _load_report(self) -> None:
+        w = self.rec.get("last_work")
+        md = Path(w) / "report.md" if w else None
+        try:
+            self.report_view.setMarkdown(md.read_text(encoding="utf-8") if md and md.is_file()
+                                         else "The report shows up here after a run.")
+        except OSError:
+            self.report_view.setMarkdown("The report shows up here after a run.")
 
     # -- running
     def values(self) -> dict[str, str]:
@@ -246,7 +424,13 @@ class RunChainDialog(QDialog):
             return
         store.set_setting(f"chain_params:{self.chain_id}", self.values())
         self.log.clear()
-        self.status.setText("Checking…" if dry else "Running…")
+        self.table.setRowCount(0)
+        self._plan_from_record()
+        self.bar.setRange(0, max(1, len(self.rows)))
+        self.bar.setValue(0)
+        self.status.setText("Checking…" if dry else "Starting…")
+        if dry:
+            self.tabs.setCurrentIndex(2)
         self._busy(True)
         self.worker = ChainProcess(self.args(dry), self)
         self.worker.line.connect(self._line)
@@ -261,6 +445,12 @@ class RunChainDialog(QDialog):
             e.setEnabled(not on)
 
     def _line(self, text: str) -> None:
+        if text.startswith(chain_cli.EVENT_MARK):
+            try:
+                self._event(json.loads(text[1:]))
+            except (ValueError, KeyError):
+                pass
+            return
         sb = self.log.verticalScrollBar()
         at_end = sb.value() >= sb.maximum() - 4
         self.log.moveCursor(QTextCursor.MoveOperation.End)
@@ -271,12 +461,16 @@ class RunChainDialog(QDialog):
     def _done(self, code: int, dry: bool) -> None:
         self._busy(False)
         if dry:
-            self.status.setText("✅ Looks good. Nothing was run." if code == 0 else "❌ Not ready, see the list above.")
+            self.status.setText("✅ Looks good. Nothing was run." if code == 0 else "❌ Not ready, see the Log tab.")
         else:
             self.status.setText({0: "✅ Done.", 130: "⏹️ Stopped."}.get(code, f"💥 Stopped, a step failed (code {code})."))
+            if code == 0:
+                self.bar.setValue(self.bar.maximum())
         self.rec = store.chain(self.chain_id) or self.rec
         self.open_btn.setEnabled(bool(self.rec.get("last_work") and Path(self.rec["last_work"]).is_dir()))
         self.report_btn.setEnabled(self._report_path() is not None)
+        if not dry:
+            self._load_report()
         self.changed.emit()
 
     def stop(self) -> None:
@@ -308,6 +502,7 @@ class RunChainDialog(QDialog):
                 return
             self.worker.stop(force=True)
             self.worker.wait(3000)
+        self.clock.stop()
         super().closeEvent(e)
 
 

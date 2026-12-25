@@ -647,6 +647,9 @@ def _main() -> None:
     elif a.cmd in ("chain", "run-chain"):
         from . import chain_cli
         sys.exit(chain_cli.cmd_chain(a))
+    elif a.cmd == "recipe":
+        from . import chain_cli
+        sys.exit(chain_cli.cmd_recipe(a))
     elif a.cmd in ("serve", "n8n"):
         from . import n8n_cli
         sys.exit(n8n_cli.cmd_n8n(a))

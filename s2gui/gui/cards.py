@@ -23,6 +23,7 @@ class Card(QToolButton):
         ic.setStyleSheet("font-size: 24px; background: transparent;")
         nm = QLabel(title)
         nm.setStyleSheet("font-size: 14px; font-weight: 600; background: transparent;")
+        nm.setWordWrap(True)
         col.addWidget(ic)
         col.addWidget(nm)
         col.addSpacing(4)

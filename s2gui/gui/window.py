@@ -282,6 +282,12 @@ class HomePage(QWidget):
         d.saved.connect(self.refresh)
         d.exec()
 
+    def open_recipes(self) -> None:
+        from .recipes_dialog import RecipesDialog
+        d = RecipesDialog(self.window())
+        d.saved.connect(self.refresh)
+        d.exec()
+
     def open_chain(self, chain_id: str) -> None:
         from .chains import RunChainDialog
         d = RunChainDialog(chain_id, self)
@@ -625,6 +631,7 @@ class MainWindow(QMainWindow):
         self.nav_home = nav("🏠  Home", "Your apps and chains", self.go_home, "Ctrl+H")
         self.nav_open = nav("📂  Open a tool", "Pick a script or program", h.open_btn.click, "Ctrl+O")
         self.nav_chain = nav("🔗  New chain", "Link saved apps together", lambda: h.new_chain(), "Ctrl+N")
+        self.nav_recipes = nav("📖  Recipes", "Ready-made chains for your tools", h.open_recipes)
         self.nav_auto = nav("⚡  Automation", "Set up n8n and let it run your chains", h._n8n)
         self.nav_work = nav("🛠  Workshop", "Write a script and watch its form appear", h.workshop_btn.click)
         self.nav_shelf = nav("🧰  Tool shelf", "Well-known open source tools, one click", h.shelf_btn.click)

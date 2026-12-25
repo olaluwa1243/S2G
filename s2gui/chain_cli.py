@@ -43,6 +43,14 @@ def add_parsers(sub) -> None:
     pc.add_argument("--file", metavar="FILE", help="(export) write to a file instead of printing")
     run_opts(pc)
 
+    pe = sub.add_parser("recipe", help="ready-made chains that fit onto your saved apps")
+    pe.add_argument("action", choices=["list", "show", "add"])
+    pe.add_argument("id", nargs="?", help="the recipe's id or name")
+    pe.add_argument("--app", action="append", metavar="ROLE=APP", help="(add) which saved app does each step; guessed if left out")
+    pe.add_argument("--field", action="append", metavar="ROLE.in=FIELD", help="(add) pick a step's input or output field yourself")
+    pe.add_argument("--name", help="(add) name for the new chain")
+    pe.add_argument("--replace", action="store_true", help="(add) overwrite a chain with the same name")
+
     pr = sub.add_parser("run-chain", help="run a saved chain")
     pr.add_argument("name")
     run_opts(pr)
@@ -322,6 +330,22 @@ def _snapshot(work: Path):
     return rs.snapshot([work])
 
 
+EVENT_MARK = "\x1e"   # lines starting with this are progress events for the window, never shown to people
+
+
+def _event(**kw) -> None:
+    """Only when the window asked for them (S2G_EVENTS=1). They go to the real stdout, not chain.log."""
+    import os
+    if os.environ.get("S2G_EVENTS") != "1":
+        return
+    try:
+        out = sys.__stdout__ or sys.stdout
+        out.write(EVENT_MARK + json.dumps(kw, ensure_ascii=False) + "\n")
+        out.flush()
+    except (OSError, ValueError):
+        pass
+
+
 def cmd_run(a: argparse.Namespace, rec: dict) -> int:
     from .gui import store
     try:
@@ -358,6 +382,17 @@ def cmd_run(a: argparse.Namespace, rec: dict) -> int:
     by_index = {p.index: p for p in prepared}
 
     def run_step(i: int, step: ch.Step, values: dict, work_dir: Path) -> int:
+        _event(e="start", i=i)
+        t0 = time.time()
+        try:
+            code = _run_step(i, step, values, work_dir)
+        except BaseException:
+            _event(e="end", i=i, status="stopped", seconds=round(time.time() - t0, 1))
+            raise
+        _event(e="end", i=i, status="ok" if code == 0 else "failed", seconds=round(time.time() - t0, 1))
+        return code
+
+    def _run_step(i: int, step: ch.Step, values: dict, work_dir: Path) -> int:
         if convert.is_convert(step.app):
             kind = convert.kind_of(step.app)
             dst = values.get("to") or str(work_dir / f"{kind}-{i}.txt")
@@ -390,6 +425,8 @@ def cmd_run(a: argparse.Namespace, rec: dict) -> int:
             return e.code if isinstance(e.code, int) else 1
 
     work.mkdir(parents=True, exist_ok=True)
+    _event(e="plan", work=str(work), steps=[{"i": p.index, "app": p.app.get("name", ""), "icon": p.app.get("icon", "🧩")}
+                                             for p in prepared])
     with open(work / "chain.log", "a", encoding="utf-8", errors="replace") as logf:
         real_out = sys.stdout
         sys.stdout = _Tee(real_out, logf)
@@ -411,6 +448,9 @@ def cmd_run(a: argparse.Namespace, rec: dict) -> int:
         took = f"  {s.seconds:.1f}s" if s.status != "skipped" else ""
         print(f"  {s.index} {mark[s.status]} {s.app}{took}{extra}{why}")
     print(f"📁 {work}")
+    _event(e="done", status=result.status, seconds=round(result.seconds, 1), work=str(work),
+           steps=[{"i": s.index, "app": s.app, "status": s.status, "seconds": round(s.seconds or 0, 1),
+                   "files": s.files, "note": s.note or ""} for s in result.steps])
     try:
         from . import report
         report.write(chain.name, params, result, work)
@@ -569,3 +609,56 @@ def cmd_chain(a: argparse.Namespace) -> int:
         print(f"🗑️  Removed chain {rec['name']!r}. Its saved apps are untouched.")
         return 0
     return cmd_run(a, rec)
+
+
+# ── recipes ───────────────────────────────────────────────────────────────────────────
+
+def cmd_recipe(a: argparse.Namespace) -> int:
+    from . import recipes
+    from .gui import store
+    if a.action == "list":
+        for r in recipes.load():
+            print(f"{r.icon} {r.id:<18} {r.name}  ({len(r.slots)} tool step(s))")
+            print(f"   {r.about}")
+        print("\nSee one:  s2g recipe show ID      Add one:  s2g recipe add ID")
+        return 0
+    r = recipes.get(a.id or "")
+    if not r:
+        print(f"❌ No recipe called {a.id!r}. See them with: s2g recipe list")
+        return 2
+    apps = store.apps()
+    if a.action == "show":
+        print(f"{r.icon} {r.name}\n   {r.about}\n   parameters: " + (", ".join(r.params) or "none"))
+        for i, st in enumerate(r.steps, 1):
+            if "convert" in st:
+                print(f"   {i}. 🔀 convert {st['convert']}")
+                continue
+            sl = next(x for x in r.slots if x.role == st["role"])
+            g = recipes.guess_app(sl, apps)
+            print(f"   {i}. {sl.label}  [{sl.role}]" + (f"   → your best match: {g['name']}" if g else "   → no matching saved app yet"))
+        return 0
+    choice: dict[str, dict] = {}
+    for pair in a.app or []:
+        role, _, name = pair.partition("=")
+        choice.setdefault(role.strip(), {})["app"] = name.strip()
+    for pair in a.field or []:
+        key, _, field_ = pair.partition("=")
+        role, _, kind = key.partition(".")
+        if kind not in ("in", "out"):
+            print(f"❌ --field wants ROLE.in=FIELD or ROLE.out=FIELD, not {pair!r}")
+            return 2
+        choice.setdefault(role.strip(), {})[kind] = field_.strip()
+    for sl in r.slots:
+        if not choice.get(sl.role, {}).get("app"):
+            g = recipes.guess_app(sl, apps)
+            if g:
+                choice.setdefault(sl.role, {})["app"] = g["name"]
+                print(f"🔎 {sl.label}: using your app {g['name']!r}")
+    fit = recipes.fit(r, choice, a.name or "")
+    if fit.problems:
+        print("❌ Can't add this recipe yet:")
+        for p in fit.problems:
+            print(f"   • {p}")
+        print("\nPin the tools you need (s2g pin ...) or choose with  --app ROLE=APP  and  --field ROLE.in=FIELD")
+        return 2
+    return _save_chain(ch.from_dict(fit.chain), a.replace, check_apps=True)

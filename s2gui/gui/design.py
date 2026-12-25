@@ -163,6 +163,23 @@ QProgressBar {{ background: {t['surface']}; border: 1px solid {t['border']}; bor
                 text-align: center; color: {t['text']}; }}
 QProgressBar::chunk {{ background: {t['accent']}; border-radius: 5px; }}
 QStatusBar {{ color: {t['muted']}; }}
+
+QTabWidget::pane {{ border: 1px solid {t['border']}; border-radius: 8px; top: -1px; background: {t['bg']}; }}
+QTabBar::tab {{ background: transparent; color: {t['muted']}; padding: 8px 16px; border: none;
+                border-bottom: 2px solid transparent; margin-right: 4px; }}
+QTabBar::tab:selected {{ color: {t['text']}; border-bottom: 2px solid {t['accent']}; font-weight: 600; }}
+QTabBar::tab:hover {{ color: {t['text']}; }}
+QTableWidget, QListWidget {{ background: {t['surface']}; border: 1px solid {t['border']}; border-radius: 8px;
+                             gridline-color: {t['border']}; alternate-background-color: {t['bg']};
+                             selection-background-color: {t['select']}; selection-color: {t['select_text']}; outline: 0; }}
+QListWidget::item {{ padding: 8px 10px; border-radius: 6px; }}
+QListWidget::item:selected {{ background: {t['accent_dim']}; color: {t['text']}; }}
+QHeaderView::section {{ background: {t['surface2']}; color: {t['muted']}; border: none;
+                        border-bottom: 1px solid {t['border']}; padding: 6px 10px; font-weight: 600; }}
+QFrame[step="true"] {{ background: {t['surface']}; border: 1px solid {t['border']}; border-radius: 10px; }}
+QFrame[step="true"][state="running"] {{ border-color: {t['accent']}; background: {t['accent_dim']}; }}
+QFrame[step="true"][state="failed"] {{ border-color: {t['danger']}; }}
+QFrame[step="true"] QLabel {{ background: transparent; }}
 QGroupBox {{ border: 1px solid {t['border']}; border-radius: 10px; margin-top: 12px; padding-top: 10px; }}
 QGroupBox::title {{ subcontrol-origin: margin; left: 12px; padding: 0 6px; color: {t['muted']}; }}
 """

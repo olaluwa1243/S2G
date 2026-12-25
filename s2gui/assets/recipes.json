@@ -1,0 +1,72 @@
+{
+  "recipes": [
+    {
+      "id": "recon-chain",
+      "name": "Subdomains to port scan",
+      "icon": "🛰️",
+      "about": "Find a domain's subdomains, pull out the hostnames, then scan each one for open ports.",
+      "params": {"target": ""},
+      "steps": [
+        {"role": "subdomains", "label": "Find subdomains",
+         "keywords": ["subdomain", "dnsrecon", "subfinder", "amass", "sublist", "dns"],
+         "in": {"aliases": ["domain", "target", "host", "url"], "value": "{target}"},
+         "out": {"value": "{work}/subdomains.json"}},
+        {"convert": "hosts", "from": "{prev}", "to": "{work}/hosts.txt"},
+        {"role": "portscan", "label": "Scan for open ports",
+         "keywords": ["nmap", "port", "scan", "masscan", "rustscan"],
+         "in": {"aliases": ["hosts_file", "targets_file", "target_file", "input_file", "hosts", "targets", "target", "host", "input"],
+                "value": "{prev}"},
+         "out": {"value": "{work}/ports.txt"}}
+      ]
+    },
+    {
+      "id": "port-scan-one",
+      "name": "Port scan one host",
+      "icon": "📡",
+      "about": "One step: scan a single host and keep the result in the run folder with a report.",
+      "params": {"target": ""},
+      "steps": [
+        {"role": "portscan", "label": "Scan for open ports",
+         "keywords": ["nmap", "port", "scan", "masscan", "rustscan"],
+         "in": {"aliases": ["target", "host", "hosts", "ip", "domain", "address"], "value": "{target}"},
+         "out": {"value": "{work}/ports.txt"}}
+      ]
+    },
+    {
+      "id": "web-links-check",
+      "name": "Crawl a site, check every link",
+      "icon": "🌐",
+      "about": "Collect the URLs a crawler finds on a site, then run a second tool (headers, status, tech) on each one.",
+      "params": {"site": ""},
+      "steps": [
+        {"role": "crawler", "label": "Collect URLs",
+         "keywords": ["crawl", "spider", "scrap", "url", "link", "web"],
+         "in": {"aliases": ["url", "site", "target", "domain", "host"], "value": "{site}"},
+         "out": {"value": "{work}/crawl.json"}},
+        {"convert": "urls", "from": "{prev}", "to": "{work}/urls.txt"},
+        {"role": "checker", "label": "Check each URL",
+         "keywords": ["header", "status", "http", "check", "probe", "whatweb", "tech"],
+         "in": {"aliases": ["urls_file", "url_file", "input_file", "urls", "file", "input", "url"], "value": "{prev}"},
+         "out": {"value": "{work}/checked.txt"}}
+      ]
+    },
+    {
+      "id": "emails-from-page",
+      "name": "Harvest emails, then look each up",
+      "icon": "📬",
+      "about": "Pull email addresses out of a tool's results, then feed them to an OSINT or breach-check tool.",
+      "params": {"target": ""},
+      "steps": [
+        {"role": "harvester", "label": "Collect data about the target",
+         "keywords": ["harvest", "osint", "recon", "email", "dork", "scrap"],
+         "in": {"aliases": ["target", "domain", "url", "query", "host"], "value": "{target}"},
+         "out": {"value": "{work}/harvest.json"}},
+        {"convert": "emails", "from": "{prev}", "to": "{work}/emails.txt"},
+        {"role": "lookup", "label": "Look each email up",
+         "keywords": ["holehe", "breach", "email", "osint", "hibp", "lookup"],
+         "in": {"aliases": ["emails_file", "email_file", "input_file", "emails", "email", "file", "input"], "value": "{prev}"},
+         "out": {"value": "{work}/lookup.txt"}}
+      ]
+    }
+  ]
+}

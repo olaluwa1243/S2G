@@ -3,6 +3,12 @@
 What's new in each version. The section for a version becomes its GitHub Release notes,
 and that's what S2G shows people in **🔄 Check for updates**, so write it for users.
 
+## 1.12.0
+
+- 📖 **Recipes.** Ready-made chains that fit onto *your* tools. Click **📖 Recipes** in the sidebar, pick one (subdomains to port scan, crawl and check links, harvest emails and look them up...), and S2G matches each step to one of your saved apps and finds the right input and output fields. If it can't tell which field to use, it asks instead of guessing. On the command line: `s2g recipe list | show | add`. You can write your own recipe files too, see `docs/recipes.md`.
+- 🖥️ **A new chain run window.** Every step is a live card: waiting, running with a ticking timer, done with the file it made, failed with the reason, or skipped. A progress bar sits above them, and below there are three tabs: **Results** (a table of every file, double-click to open), **Report** (the run report, right inside S2G) and **Log**.
+- 🧱 **Quieter internals.** The window now gets progress from the chain runner through a small event stream that is only switched on by the window, so people and scripts see exactly the same output as before.
+
 ## 1.11.0
 
 - 🎨 **A real design, finally.** S2G now has its own look: a dark pro console theme (the new default), a matching light theme, and one consistent set of colours, spacing and rounded corners across every window. Dark, Follow system and Light are still one click away at the bottom of the sidebar. If you picked a theme before, S2G keeps it.
