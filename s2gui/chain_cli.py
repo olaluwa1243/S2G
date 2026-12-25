@@ -1,0 +1,446 @@
+"""`s2g chain ...` and `s2g run-chain NAME`: build, list, share and run chains from the terminal.
+
+    s2g chain new recon --param target --step subs domain={target} out={work}/subs.txt \\
+                                       --step ports hosts={prev}
+    s2g chain list | show recon | rm recon | export recon | import recon.json
+    s2g run-chain recon --set target=example.com [--dry-run] [--out ./results]
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import shutil
+import sys
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Optional
+
+from . import chains as ch
+
+KEEP_RUNS = 30  # newest automatic run folders kept per chain
+
+
+def add_parsers(sub) -> None:
+    def run_opts(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--set", action="append", metavar="NAME=VALUE", help="give a chain parameter")
+        p.add_argument("--out", metavar="FOLDER", help="work folder for this run (default: S2G's own)")
+        p.add_argument("--dry-run", action="store_true", help="check everything and show each command, run nothing")
+        p.add_argument("--i-trust-this", action="store_true", help="allow steps that S2G flags as risky")
+        p.add_argument("--timeout", type=float, metavar="SECONDS", help="stop any single step after N seconds")
+
+    pc = sub.add_parser("chain", help="saved apps in a row, passing results along as files")
+    pc.add_argument("action", choices=["list", "show", "new", "rm", "export", "import", "run"])
+    pc.add_argument("name", nargs="?", help="the chain's name (a file for 'import')")
+    pc.add_argument("--param", action="append", metavar="NAME[=DEFAULT]",
+                    help="(new) a value you give each run, like target")
+    pc.add_argument("--step", action="append", nargs="+", metavar="APP [FIELD=VALUE ...]",
+                    help="(new) add a step: a saved app and the values to give it")
+    pc.add_argument("--description", help="(new) one line about what it does")
+    pc.add_argument("--replace", action="store_true", help="(new, import) overwrite a chain with the same name")
+    pc.add_argument("--file", metavar="FILE", help="(export) write to a file instead of printing")
+    run_opts(pc)
+
+    pr = sub.add_parser("run-chain", help="run a saved chain")
+    pr.add_argument("name")
+    run_opts(pr)
+
+
+# ── lookup ────────────────────────────────────────────────────────────────────────────
+
+def find_chain(name: str):
+    from .gui import store
+    key = name.lstrip("@").strip().lower()
+    cs = store.chains()
+    hit = [c for c in cs if c["id"].lower() == key] or \
+          [c for c in cs if c["name"].lower() == key] or \
+          [c for c in cs if c["name"].lower().startswith(key)]
+    return hit[0] if len(hit) == 1 else (None if not hit else hit)
+
+
+def _need_chain(name: Optional[str]):
+    if not name:
+        print("❌ Which chain? Give its name. See them with: s2g chain list")
+        return None
+    c = find_chain(name)
+    if isinstance(c, list):
+        print("❌ More than one chain matches: " + ", ".join(x["name"] for x in c))
+        return None
+    if not c:
+        print(f"❌ No chain called {name!r}. See them with: s2g chain list")
+        return None
+    return c
+
+
+def _parse_pairs(pairs: list[str], what: str) -> dict[str, str]:
+    out = {}
+    for p in pairs:
+        if "=" not in p:
+            raise ch.ChainError(f"{what} needs name=value, got {p!r}")
+        k, v = p.split("=", 1)
+        out[k.strip()] = v
+    return out
+
+
+# ── checking a chain before anything runs ─────────────────────────────────────────────
+
+@dataclass
+class Prepared:
+    index: int
+    app: dict
+    keymap: dict[str, str]   # chain field name -> the script's real field name
+    preview: str = ""
+
+
+def _app_for(name: str):
+    from .__main__ import find_app
+    hit = find_app(name)
+    if isinstance(hit, list):
+        return None, f"More than one saved app matches {name!r}: " + ", ".join(x["name"] for x in hit)
+    if not hit:
+        return None, f"No saved app called {name!r}. See yours with: s2g apps"
+    return hit, ""
+
+
+def preflight(chain: ch.Chain, params: dict[str, str], work: Path,
+              trust_all: bool) -> tuple[list[str], list[Prepared]]:
+    """Everything that can be checked without running: apps exist, scripts can run, risky ones are
+    allowed, every field name is real and every required field gets a value."""
+    from .analyzer import analyze
+    from .runner import MissingValueError, build_plan
+    problems = list(ch.check_references(chain))
+    prepared: list[Prepared] = []
+    fake = {k: str(work / f"<result of step {k}>") for k in range(1, len(chain.steps) + 1)}
+    for i, step in enumerate(chain.steps, 1):
+        tag = f"Step {i} ({step.app})"
+        app, why = _app_for(step.app)
+        if not app:
+            problems.append(f"{tag}: {why}")
+            continue
+        script = Path(app["script"])
+        if not script.is_file():
+            problems.append(f"{tag}: the script is gone ({script}). Pin it again or fix the app.")
+            continue
+        try:
+            report = analyze(str(script))
+        except Exception as e:  # a script S2G can't even read
+            problems.append(f"{tag}: couldn't read the script ({e})")
+            continue
+        if not report.can_run:
+            msg = next((b.message for b in report.bugs if b.blocking), "it can't run as-is")
+            problems.append(f"{tag}: {msg}")
+            continue
+        if report.risk_level in ("high", "critical") and not (trust_all or app.get("trusted")):
+            problems.append(f"{tag}: S2G flags this script as {report.risk_level} risk. Run "
+                            f"`s2g run @\"{app['name']}\"` once to look it over, or add --i-trust-this.")
+        known = {f.name for f in report.inputs}
+        keymap, bad = {}, []
+        for k in step.set:
+            real = k if k in known else k.replace("-", "_")
+            if real in known:
+                keymap[k] = real
+            else:
+                bad.append(k)
+        if bad:
+            problems.append(f"{tag}: no field called {', '.join(bad)}. Its fields: "
+                            + (", ".join(sorted(known)) or "none"))
+            continue
+        try:
+            names = {**params, "work": str(work)}
+            names.update({f"step{k}": fake[k] for k in range(1, i)})
+            if i > 1:
+                names["prev"] = fake[i - 1]
+            filled = {keymap[k]: ch.substitute(v, names) for k, v in step.set.items()}
+        except ch.ChainError as e:
+            problems.append(f"{tag}: {e}")
+            continue
+        values = {**(app.get("values") or {}), **filled}
+        try:
+            plan = build_plan(report, values)
+        except MissingValueError as e:
+            problems.append(f"{tag}: {e}. Give it in the chain's steps (field=value) or pin the app with it filled in.")
+            continue
+        except ValueError as e:
+            problems.append(f"{tag}: {e}")
+            continue
+        prepared.append(Prepared(i, app, keymap, plan.preview))
+    return problems, prepared
+
+
+# ── running ───────────────────────────────────────────────────────────────────────────
+
+class _Tee:
+    """Everything printed during a chain also goes to chain.log in the work folder."""
+    def __init__(self, real, log):
+        self.real, self.log = real, log
+
+    def write(self, text):
+        try:
+            self.real.write(text)
+        except Exception:
+            pass
+        try:
+            self.log.write(text)
+        except Exception:
+            pass
+        return len(text)
+
+    def flush(self):
+        for f in (self.real, self.log):
+            try:
+                f.flush()
+            except Exception:
+                pass
+
+    def __getattr__(self, name):
+        return getattr(self.real, name)
+
+
+def _slug(name: str) -> str:
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", name).strip("-").lower() or "chain"
+
+
+def _work_folder(chain_name: str, out: Optional[str]) -> tuple[Path, bool]:
+    from .envbuilder import data_dir
+    if out:
+        return Path(out).expanduser().resolve(), False
+    base = data_dir() / "chain-runs" / _slug(chain_name)
+    return base / time.strftime("%Y%m%d-%H%M%S"), True
+
+
+def _prune(work: Path) -> None:
+    runs = sorted(d for d in work.parent.iterdir() if d.is_dir() and re.fullmatch(r"\d{8}-\d{6}", d.name))
+    old = runs[:-KEEP_RUNS]
+    for d in old:
+        shutil.rmtree(d, ignore_errors=True)
+    if old:
+        print(f"🧹 Removed {len(old)} old run folder(s) (S2G keeps the newest {KEEP_RUNS} per chain).")
+
+
+def _results_between(before, after) -> list[str]:
+    from .runner import results as rs
+    return [c.path for c in rs.changes(before, after) if not c.is_log]
+
+
+def _snapshot(work: Path):
+    from .runner import results as rs
+    return rs.snapshot([work])
+
+
+def cmd_run(a: argparse.Namespace, rec: dict) -> int:
+    from .gui import store
+    try:
+        chain = ch.from_dict(rec)
+        given = _parse_pairs(a.set or [], "--set")
+        params = ch.resolve_params(chain, given)
+    except ch.ChainError as e:
+        print(f"❌ {e}")
+        return 2
+    work, auto = _work_folder(chain.name, a.out)
+    problems, prepared = preflight(chain, params, work, a.i_trust_this)
+    icon = rec.get("icon") or "🔗"
+    print(f"{icon} {chain.name}: {len(chain.steps)} step(s)")
+    if problems:
+        print("\n❌ Not running anything, because:")
+        for p in problems:
+            print(f"   • {p}")
+        return 2
+    if a.dry_run:
+        print(f"\nDry run. Work folder would be: {work}\n")
+        for pr, step in zip(prepared, chain.steps):
+            print(f"  {pr.index}. {pr.app.get('icon', '🧩')} {pr.app['name']}")
+            print(f"     ▶️  {pr.preview}")
+        print("\nLooks good. Run it for real by leaving off --dry-run.")
+        return 0
+
+    from . import __main__ as cli
+    parser = cli.build_parser()
+    by_index = {p.index: p for p in prepared}
+
+    def run_step(i: int, step: ch.Step, values: dict, work_dir: Path) -> int:
+        pre = by_index[i]
+        argv = ["run", f"@{pre.app['id']}", "--no-explain",
+                "--allow-read", str(work_dir), "--allow-write", str(work_dir)]
+        for k, v in values.items():
+            argv += ["--set", f"{pre.keymap.get(k, k)}={v}"]
+        if a.i_trust_this:
+            argv.append("--i-trust-this")
+        if a.timeout:
+            argv += ["--timeout", str(a.timeout)]
+        try:
+            return int(cli.cmd_run(parser.parse_args(argv)) or 0)
+        except EOFError:
+            print("❌ This step wanted someone to type an answer, and a chain can't ask.")
+            return 1
+        except SystemExit as e:
+            return e.code if isinstance(e.code, int) else 1
+
+    work.mkdir(parents=True, exist_ok=True)
+    with open(work / "chain.log", "a", encoding="utf-8", errors="replace") as logf:
+        real_out = sys.stdout
+        sys.stdout = _Tee(real_out, logf)
+        try:
+            print(f"📁 Work folder: {work}")
+            result = ch.run_chain(chain, given, work, run_step, _snapshot, _results_between, log=print)
+        finally:
+            sys.stdout = real_out
+
+    mark = {"ok": "✅", "failed": "💥", "skipped": "⏭️ ", "stopped": "⏹️ "}
+    worked = sum(1 for s in result.steps if s.status == "ok")
+    print("\n" + "━" * 60)
+    head = {"ok": "✅ Done", "failed": "💥 Stopped", "stopped": "⏹️  Stopped by you"}[result.status]
+    print(f"{head}: {worked} of {len(result.steps)} step(s) worked ({result.seconds:.1f}s)")
+    for s in result.steps:
+        shown = ", ".join(Path(f).name for f in s.files[:3]) + (" …" if len(s.files) > 3 else "")
+        extra = f"  → {shown}" if shown else ""
+        why = f"  ({s.note})" if s.note and s.status != "ok" else ""
+        took = f"  {s.seconds:.1f}s" if s.status != "skipped" else ""
+        print(f"  {s.index} {mark[s.status]} {s.app}{took}{extra}{why}")
+    print(f"📁 {work}")
+    if auto:
+        _prune(work)
+    store.update_chain(rec["id"], last_run=time.time(), last_status=result.status, last_work=str(work))
+    return {"ok": 0, "failed": 1, "stopped": 130}[result.status]
+
+
+# ── the other actions ─────────────────────────────────────────────────────────────────
+
+def _fmt_params(c: ch.Chain) -> str:
+    return ", ".join(k + (f"={v}" if v else "") for k, v in c.params.items()) or "none"
+
+
+def cmd_list() -> int:
+    from .gui import store
+    from .gui.apps import STATUS_ICON, time_ago
+    cs = store.chains()
+    if not cs:
+        print("No chains yet. Make one:\n  s2g chain new recon --param target "
+              "--step subs domain={target} out={work}/subs.txt --step ports hosts-file={prev}")
+        return 0
+    for rec in cs:
+        st = STATUS_ICON.get(rec.get("last_status") or "", " ")
+        names = " → ".join(s["app"] if isinstance(s, dict) else str(s) for s in rec.get("steps", []))
+        print(f"{rec.get('icon', '🔗')} {rec['name']:<22} {st} {time_ago(rec.get('last_run')):<10}{names}")
+    print('\nRun one with:  s2g run-chain NAME --set param=value     Details: s2g chain show NAME')
+    return 0
+
+
+def cmd_show(rec: dict) -> int:
+    try:
+        c = ch.from_dict(rec)
+    except ch.ChainError as e:
+        print(f"❌ {e}")
+        return 2
+    print(f"{rec.get('icon', '🔗')} {c.name}" + (f"  ·  {c.description}" if c.description else ""))
+    print(f"   parameters: {_fmt_params(c)}")
+    for i, s in enumerate(c.steps, 1):
+        print(f"   {i}. {s.app}" + ("  (keeps going if it fails)" if s.keep_going else ""))
+        for k, v in s.set.items():
+            print(f"        {k} = {v}")
+    return 0
+
+
+def cmd_new(a: argparse.Namespace) -> int:
+    if not a.name:
+        print("❌ Give the chain a name:  s2g chain new NAME --step APP field=value ...")
+        return 2
+    try:
+        params = {}
+        for p in a.param or []:
+            k, _, v = p.partition("=")
+            params[k.strip()] = v
+        steps = []
+        for tokens in a.step or []:
+            steps.append({"app": tokens[0], "set": _parse_pairs(tokens[1:], f"step {tokens[0]}")})
+        c = ch.from_dict({"name": a.name, "params": params, "steps": steps,
+                          "description": a.description or ""})
+        issues = ch.check_references(c)
+    except ch.ChainError as e:
+        print(f"❌ {e}")
+        return 2
+    if issues:
+        print("❌ " + "\n❌ ".join(issues))
+        return 2
+    return _save_chain(c, a.replace, check_apps=True)
+
+
+def _save_chain(c: ch.Chain, replace: bool, check_apps: bool) -> int:
+    from .gui import store
+    existing = [x for x in store.chains() if x["name"].lower() == c.name.lower()]
+    if existing and not replace:
+        print(f"❌ You already have a chain called {c.name!r}. Pick another name, or add --replace.")
+        return 2
+    for step in c.steps:
+        _, why = _app_for(step.app)
+        if why:
+            if check_apps:
+                print(f"❌ {why}")
+                return 2
+            print(f"⚠️  {why}  (the chain is saved; pin that app before running it)")
+    for x in existing:
+        store.remove_chain(x["id"])
+    store.add_chain(c.to_dict())
+    print(f"🔗 Saved chain {c.name!r}: " + " → ".join(s.app for s in c.steps))
+    print(f"   parameters: {_fmt_params(c)}")
+    print(f"\nCheck it:  s2g run-chain \"{c.name}\" --dry-run" +
+          "".join(f" --set {k}=..." for k, v in c.params.items() if v == ""))
+    return 0
+
+
+def cmd_export(rec: dict, file: Optional[str]) -> int:
+    data = ch.from_dict(rec).to_dict()
+    text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+    if file:
+        Path(file).expanduser().write_text(text, encoding="utf-8")
+        print(f"📤 Wrote {file}")
+    else:
+        sys.stdout.write(text)
+    return 0
+
+
+def cmd_import(a: argparse.Namespace) -> int:
+    if not a.name:
+        print("❌ Which file?  s2g chain import recon.json")
+        return 2
+    path = Path(a.name).expanduser()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        c = ch.from_dict(data)
+        issues = ch.check_references(c)
+    except OSError as e:
+        print(f"❌ Can't read {path}: {e.strerror or e}")
+        return 2
+    except json.JSONDecodeError as e:
+        print(f"❌ {path.name} isn't valid JSON (line {e.lineno}: {e.msg}).")
+        return 2
+    except ch.ChainError as e:
+        print(f"❌ {e}")
+        return 2
+    if issues:
+        print("❌ " + "\n❌ ".join(issues))
+        return 2
+    return _save_chain(c, a.replace, check_apps=False)
+
+
+def cmd_chain(a: argparse.Namespace) -> int:
+    from .gui import store
+    action = "run" if a.cmd == "run-chain" else a.action
+    if action == "list":
+        return cmd_list()
+    if action == "new":
+        return cmd_new(a)
+    if action == "import":
+        return cmd_import(a)
+    rec = _need_chain(a.name)
+    if not rec:
+        return 2
+    if action == "show":
+        return cmd_show(rec)
+    if action == "export":
+        return cmd_export(rec, a.file)
+    if action == "rm":
+        store.remove_chain(rec["id"])
+        print(f"🗑️  Removed chain {rec['name']!r}. Its saved apps are untouched.")
+        return 0
+    return cmd_run(a, rec)

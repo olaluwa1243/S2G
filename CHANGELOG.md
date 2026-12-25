@@ -3,6 +3,17 @@
 What's new in each version. The section for a version becomes its GitHub Release notes,
 and that's what S2G shows people in **🔄 Check for updates**, so write it for users.
 
+## 1.8.0
+
+- 🔗 **Chains: run saved apps one after another.** Pin your tools as apps, then link them: the first tool saves a file, the next one picks it up. Make one in the terminal:
+  `s2g chain new recon --param target --step subs domain={target} out={work}/subs.txt --step ports hosts-file={prev}`
+  and run it with `s2g run-chain recon --set target=example.com`.
+- 🧪 **`--dry-run` shows every command first.** S2G checks the whole chain before it runs anything (apps exist, field names are real, nothing required is blank, risky tools are allowed) and lists each problem at once. Nothing starts until the chain is clean.
+- 📂 **Results land in one folder per run**, with a `chain.log` of everything that was printed. S2G keeps the newest 30 runs of each chain, or use `--out FOLDER` to choose your own.
+- 🛟 A failed step stops the chain and skips the rest (add `keep_going` to a step to carry on). Each step uses its app's own sandbox settings.
+- 📤 **Chains are plain JSON**: `s2g chain export recon` and `s2g chain import recon.json` to share or back them up.
+- This is the first part of a bigger automation feature. The chain window and "describe it in plain English" come next.
+
 ## 1.7.4
 
 - 🔐 **Fixed "certificate verify failed" on some Windows PCs.** Pasting a GitHub link could end with `CERTIFICATE_VERIFY_FAILED: unable to get local issuer certificate` even though github.com opened fine in the browser (a missing root certificate, or an antivirus or company proxy re-signing web traffic). S2G now trusts the same certificates your computer and browser trust, for downloads, update checks, the Tool shelf and installing a tool's packages.

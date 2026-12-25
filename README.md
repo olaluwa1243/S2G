@@ -92,6 +92,7 @@ s2g analyze tool.py       # just the health report
 s2g run https://github.com/ffuf/ffuf   # a Go tool: S2G fetches its release
 s2g scan ~/tools          # find every Python tool in a folder
 s2g update                # check for a new version
+s2g run-chain recon --set target=example.com   # saved apps in a row (see docs/chains.md)
 ```
 
 <p align="center">

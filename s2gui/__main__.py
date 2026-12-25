@@ -9,6 +9,8 @@
     s2g apps / s2g unpin tool
     s2g scan ~/tools [--pin-all]                # find every runnable tool in a folder
     s2g ai setup                                # AI explains crashes (run ... --explain)
+    s2g chain new recon --param target --step subs domain={target} out={work}/subs.txt --step ports hosts-file={prev}
+    s2g run-chain recon --set target=example.com   # saved apps in a row, results passed along as files
 
 Anywhere a script goes, a GitHub link works too (repo, file, gist, or owner/repo).
 """
@@ -100,7 +102,8 @@ def find_app(name: str):
     from .gui import store
     name = name.lstrip("@").strip().lower()
     apps = store.apps()
-    hit = [x for x in apps if x["name"].lower() == name] or \
+    hit = [x for x in apps if x["id"].lower() == name] or \
+          [x for x in apps if x["name"].lower() == name] or \
           [x for x in apps if x["name"].lower().startswith(name)]
     return hit[0] if len(hit) == 1 else (None if not hit else hit)
 
@@ -540,7 +543,7 @@ def cmd_run(a: argparse.Namespace) -> int:
     return result.exit_code
 
 
-def _main() -> None:
+def build_parser() -> argparse.ArgumentParser:
     from . import __version__
     p = argparse.ArgumentParser(prog="s2g", description="S2G: run any Python tool without the terminal")
     p.add_argument("--version", action="version", version=f"S2G {__version__}")
@@ -615,7 +618,13 @@ def _main() -> None:
     pu = sub.add_parser("unpin", help="remove a saved app")
     pu.add_argument("name")
 
-    a = p.parse_args()
+    from . import chain_cli
+    chain_cli.add_parsers(sub)
+    return p
+
+
+def _main() -> None:
+    a = build_parser().parse_args()
     if a.cmd == "analyze":
         show(resolve_script(a.script, a.pick, a.fresh))
     elif a.cmd == "fetch":
@@ -632,6 +641,9 @@ def _main() -> None:
         sys.exit(cmd_update(a))
     elif a.cmd == "unpin":
         sys.exit(cmd_unpin(a))
+    elif a.cmd in ("chain", "run-chain"):
+        from . import chain_cli
+        sys.exit(chain_cli.cmd_chain(a))
     elif a.cmd == "gui":
         from .gui import main as gui_main
         sys.exit(gui_main([a.script] if a.script else []))

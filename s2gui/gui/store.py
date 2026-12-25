@@ -130,6 +130,42 @@ def move_app(app_id: str, step: int) -> None:
     _save(st)
 
 
+# A chain is saved apps run one after another, passing results along as files (see s2gui/chains.py).
+def chains() -> list[dict]:
+    return list(_load().get("chains", []))
+
+
+def chain(chain_id: str) -> Optional[dict]:
+    return next((c for c in chains() if c.get("id") == chain_id), None)
+
+
+def add_chain(data: dict) -> dict:
+    st = _load()
+    taken = {x.get("id") for x in st.get("chains", [])}
+    n = int(time.time() * 1000)
+    while f"chain{n:x}" in taken:
+        n += 1
+    c = {**data, "id": f"chain{n:x}", "created": time.time(),
+         "last_run": None, "last_status": None}
+    st.setdefault("chains", []).append(c)
+    _save(st)
+    return c
+
+
+def update_chain(chain_id: str, **fields) -> None:
+    st = _load()
+    for c in st.get("chains", []):
+        if c.get("id") == chain_id:
+            c.update(fields)
+    _save(st)
+
+
+def remove_chain(chain_id: str) -> None:
+    st = _load()
+    st["chains"] = [c for c in st.get("chains", []) if c.get("id") != chain_id]
+    _save(st)
+
+
 def setting(key: str, default: Any = None) -> Any:
     """App-wide preferences (theme, first-run done...)."""
     return _load().get("settings", {}).get(key, default)
