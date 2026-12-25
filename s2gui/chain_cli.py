@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Optional
 
 from . import chains as ch
+from . import convert
 
 KEEP_RUNS = 30  # newest automatic run folders kept per chain
 
@@ -114,6 +115,32 @@ def _app_for(name: str):
     return hit, ""
 
 
+def _preflight_convert(i, step, tag, params, work, fake, problems, prepared) -> None:
+    bad = convert.check_step(step.app, step.set)
+    if bad:
+        problems.extend(f"{tag}: {b}" for b in bad)
+        return
+    try:
+        names = {**params, "work": str(work)}
+        names.update({f"step{k}": fake[k] for k in range(1, i)})
+        if i > 1:
+            names["prev"] = fake[i - 1]
+        filled = {k: ch.substitute(v, names) for k, v in step.set.items()}
+    except ch.ChainError as e:
+        problems.append(f"{tag}: {e}")
+        return
+    kind = convert.kind_of(step.app)
+    dst = filled.get("to") or str(work / f"{kind}-{i}.txt")
+    try:
+        Path(dst).resolve().relative_to(work.resolve())
+    except ValueError:
+        problems.append(f"{tag}: 'to' must be inside the run folder. Use {{work}}/{Path(dst).name}")
+        return
+    arg = f"  (arg: {filled['arg']})" if filled.get("arg") else ""
+    prepared.append(Prepared(i, {"id": "", "name": f"convert {kind}", "icon": "🔀", "convert": True}, {},
+                             f"convert {kind}: {filled['from']} → {dst}{arg}"))
+
+
 def preflight(chain: ch.Chain, params: dict[str, str], work: Path,
               trust_all: bool) -> tuple[list[str], list[Prepared]]:
     """Everything that can be checked without running: apps exist, scripts can run, risky ones are
@@ -125,6 +152,9 @@ def preflight(chain: ch.Chain, params: dict[str, str], work: Path,
     fake = {k: str(work / f"<result of step {k}>") for k in range(1, len(chain.steps) + 1)}
     for i, step in enumerate(chain.steps, 1):
         tag = f"Step {i} ({step.app})"
+        if convert.is_convert(step.app):
+            _preflight_convert(i, step, tag, params, work, fake, problems, prepared)
+            continue
         app, why = _app_for(step.app)
         if not app:
             problems.append(f"{tag}: {why}")
@@ -301,6 +331,16 @@ def cmd_run(a: argparse.Namespace, rec: dict) -> int:
     by_index = {p.index: p for p in prepared}
 
     def run_step(i: int, step: ch.Step, values: dict, work_dir: Path) -> int:
+        if convert.is_convert(step.app):
+            kind = convert.kind_of(step.app)
+            dst = values.get("to") or str(work_dir / f"{kind}-{i}.txt")
+            try:
+                n = convert.run(kind, values["from"], dst, values.get("arg", ""), work_dir)
+            except convert.ConvertError as e:
+                print(f"❌ {e}")
+                return 1
+            print(f"🔀 {n} {kind} → {Path(dst).name}")
+            return 0
         pre = by_index[i]
         argv = ["run", f"@{pre.app['id']}", "--no-explain",
                 "--allow-read", str(work_dir), "--allow-write", str(work_dir)]
@@ -344,6 +384,12 @@ def cmd_run(a: argparse.Namespace, rec: dict) -> int:
         took = f"  {s.seconds:.1f}s" if s.status != "skipped" else ""
         print(f"  {s.index} {mark[s.status]} {s.app}{took}{extra}{why}")
     print(f"📁 {work}")
+    try:
+        from . import report
+        report.write(chain.name, params, result, work)
+        print("📄 report.html and report.md are in that folder.")
+    except OSError:
+        pass
     if auto:
         _prune(work)
     store.update_chain(rec["id"], last_run=time.time(), last_status=result.status, last_work=str(work))
@@ -418,6 +464,12 @@ def _save_chain(c: ch.Chain, replace: bool, check_apps: bool) -> int:
         print(f"❌ You already have a chain called {c.name!r}. Pick another name, or add --replace.")
         return 2
     for step in c.steps:
+        if convert.is_convert(step.app):
+            bad = convert.check_step(step.app, step.set)
+            if bad:
+                print(f"❌ {step.app}: " + "; ".join(bad))
+                return 2
+            continue
         _, why = _app_for(step.app)
         if why:
             if check_apps:

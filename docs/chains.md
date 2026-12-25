@@ -64,3 +64,35 @@ s2g chain list    s2g chain show recon    s2g chain rm recon
 ```
 
 Chains point at apps by name, so whoever imports one needs apps with the same names pinned.
+
+## Converters: the glue between tools
+
+Tools don't all speak the same format. A converter step reads one file, pulls out one kind of thing, and
+writes one value per line, ready to be the next tool's input. No code is run.
+
+```
+s2g chain new recon --param domain \
+  --step dnsrecon domain={domain} json={work}/dns.json \
+  --step convert:hosts from={prev} to={work}/hosts.txt arg={domain} \
+  --step nmap target_file={prev} output_file={work}/nmap.txt
+```
+
+| Converter | Pulls out | `arg` |
+|---|---|---|
+| `convert:hosts` | hostnames | keep only this domain (and subdomains) |
+| `convert:ips` | IPv4 addresses | |
+| `convert:urls` | http/https links | |
+| `convert:emails` | email addresses | |
+| `convert:ports` | open ports from nmap XML or text | |
+| `convert:lines` | every unique line | |
+| `convert:json` | values at a path | path like `records.*.name` |
+| `convert:csv` | one column | column name or number |
+| `convert:regex` | pattern matches | the pattern (group 1 is kept if there is one) |
+
+`from` is the file to read (usually `{prev}`). `to` is optional and must be inside the run folder. If a converter
+finds nothing, the chain stops there instead of scanning an empty list.
+
+## Reports
+
+Every run leaves `report.html` and `report.md` in its folder: result, timings, parameters, and a preview of each
+file a step produced. Open it from the run window with **📄 Report**.

@@ -212,7 +212,9 @@ class RunChainDialog(QDialog):
         self.stop_btn.setEnabled(False)
         self.open_btn = QPushButton("📁 Results folder")
         self.open_btn.setEnabled(bool(rec.get("last_work") and Path(rec["last_work"]).is_dir()))
-        for b in (self.check_btn, self.run_btn, self.stop_btn, self.open_btn):
+        self.report_btn = QPushButton("📄 Report")
+        self.report_btn.setEnabled(self._report_path() is not None)
+        for b in (self.check_btn, self.run_btn, self.stop_btn, self.open_btn, self.report_btn):
             b.setMinimumHeight(34)
             row.addWidget(b)
         lay.addLayout(row)
@@ -232,6 +234,7 @@ class RunChainDialog(QDialog):
         self.run_btn.clicked.connect(lambda: self.start(dry=False))
         self.stop_btn.clicked.connect(self.stop)
         self.open_btn.clicked.connect(self.open_results)
+        self.report_btn.clicked.connect(self.open_report)
 
     # -- running
     def values(self) -> dict[str, str]:
@@ -285,6 +288,7 @@ class RunChainDialog(QDialog):
             self.status.setText({0: "✅ Done.", 130: "⏹️ Stopped."}.get(code, f"💥 Stopped, a step failed (code {code})."))
         self.rec = store.chain(self.chain_id) or self.rec
         self.open_btn.setEnabled(bool(self.rec.get("last_work") and Path(self.rec["last_work"]).is_dir()))
+        self.report_btn.setEnabled(self._report_path() is not None)
         self.changed.emit()
 
     def stop(self) -> None:
@@ -292,6 +296,16 @@ class RunChainDialog(QDialog):
             self.status.setText("Stopping…")
             self.worker.stop()
             QTimer.singleShot(FORCE_AFTER_MS, lambda: self.worker and self.worker.running and self.worker.stop(force=True))
+
+    def _report_path(self) -> Optional[Path]:
+        w = self.rec.get("last_work")
+        p = Path(w) / "report.html" if w else None
+        return p if p and p.is_file() else None
+
+    def open_report(self) -> None:
+        p = self._report_path()
+        if p:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(p)))
 
     def open_results(self) -> None:
         w = self.rec.get("last_work")

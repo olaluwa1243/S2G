@@ -3,6 +3,12 @@
 What's new in each version. The section for a version becomes its GitHub Release notes,
 and that's what S2G shows people in **🔄 Check for updates**, so write it for users.
 
+## 1.10.0
+
+- 🔀 **Converters: one tool's output becomes the next tool's input.** New chain steps like `convert:hosts` read a file (a dnsrecon JSON, an nmap XML...) and pull out just the hostnames, IPs, URLs, emails, open ports, a JSON path, a CSV column or a pattern, one per line, ready for the next tool. No code is run. If a converter finds nothing, the chain stops there instead of scanning an empty list.
+- ✨ **The AI builder knows the converters**, so "find subdomains, then scan them" now drafts the converter step between the two tools.
+- 📄 **A report after every chain run.** `report.html` and `report.md` land in the run folder with the result, timings, parameters and a preview of each file. A new **📄 Report** button in the run window opens it.
+
 ## 1.9.0
 
 - ⚡ **n8n automation, set up for you.** Home now has **⚡ Automate with n8n** (and **⚡ n8n** in the footer). Press **Set up n8n for me** and S2G installs free, self-hosted n8n on your computer (Docker on Linux if you have it, otherwise Node.js), only reachable from this computer, then opens it.

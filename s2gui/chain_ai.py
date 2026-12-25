@@ -15,6 +15,7 @@ from typing import Callable, Optional
 
 from . import ai
 from . import chains as ch
+from . import convert
 
 MAX_APPS = 40
 MAX_FIELDS = 14
@@ -34,6 +35,12 @@ SYSTEM = (
     "{work}, for example \"{work}/subs.txt\".\n"
     "- {prev} is the newest file the previous step saved. Use it to hand one tool's file to the "
     "next tool's input field. Never use {prev} in step 1.\n"
+    "- When the next tool needs a DIFFERENT kind of input than the previous tool saved (for example a "
+    "list of hostnames out of a JSON file), put a converter step between them: "
+    "{\"app\": \"convert:hosts\", \"set\": {\"from\": \"{prev}\", \"to\": \"{work}/hosts.txt\"}}. "
+    "Converters (use exactly these): " + "; ".join(f"convert:{k} = {v[1]}" for k, v in convert.KINDS.items()) +
+    ". json, csv and regex also need \"arg\". A converter writes one value per line, so the next "
+    "tool should take it as a file of targets/hosts/urls/wordlist, using {prev}.\n"
     "- Fill every field marked required. Leave other fields out unless the goal needs them.\n"
     "- Keep it as short as the goal allows. Do not invent tools or fields.\n"
     "- If the goal can't be done with the listed apps, reply {\"error\": \"what is missing\"}."
