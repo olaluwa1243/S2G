@@ -333,10 +333,21 @@ class RunChainDialog(QDialog):
         for i, s in enumerate(self.rec.get("steps", []), 1):
             name = s["app"] if isinstance(s, dict) else str(s)
             is_conv = name.startswith("convert:")
-            self._add_row(i, name.replace("convert:", "convert ") if is_conv else name, "🔀" if is_conv else "🧩")
+            vals = s.get("set", {}) if isinstance(s, dict) else {}
+            self._add_row(i, name.replace("convert:", "convert ") if is_conv else name, "🔀" if is_conv else "🧩",
+                          self._hint(vals))
 
-    def _add_row(self, i: int, name: str, icon: str) -> None:
+    @staticmethod
+    def _hint(vals: dict) -> str:
+        """What this step will be given, like `domain = {target}, json = {work}/subdomains.json`."""
+        text = ", ".join(f"{k} = {v}" for k, v in vals.items())
+        return text if len(text) <= 90 else text[:89] + "…"
+
+    def _add_row(self, i: int, name: str, icon: str, hint: str = "") -> None:
         r = StepRow(i, name, icon)
+        if hint:
+            r.detail.setText(hint)
+            r.detail.setToolTip(hint)
         self.rows[i] = r
         self.steps_box.addWidget(r)
 

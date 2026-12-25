@@ -290,3 +290,14 @@ def test_a_value_that_never_reaches_the_command_blocks_the_chain(home, capsys):
     assert chain_cli._lost_values(step, {"x": "example.com"}, "python t.py --other 1") == ["x"]
     assert chain_cli._lost_values(ch.Step("t", {"x": "fixed"}), {"x": "fixed"}, "python t.py") == []   # literals are not checked
     assert chain_cli._lost_values(step, {"x": "a b"}, "python t.py --x 'a b'") == []
+
+
+def test_step_cards_show_what_each_step_will_be_given(pinned, qapp):
+    from s2gui.gui.chains import RunChainDialog
+    cmd("add", "recon-chain")
+    d = RunChainDialog(store.chains()[0]["id"])
+    first = d.rows[1].detail.text()
+    assert "domain = {target}" in first and "json_out = {work}/subdomains.json" in first
+    assert "from = {prev}" in d.rows[2].detail.text()
+    assert RunChainDialog._hint({"k": "v" * 200}).endswith("…")
+    d.clock.stop()

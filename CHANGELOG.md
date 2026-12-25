@@ -3,6 +3,10 @@
 What's new in each version. The section for a version becomes its GitHub Release notes,
 and that's what S2G shows people in **🔄 Check for updates**, so write it for users.
 
+## 1.12.3
+
+- 👀 **Step cards show what each step will be given.** Before you press Run, every card in the chain window now lists its settings, like `domain = {target}, json = {work}/subdomains.json`, so a wrong field is visible at a glance.
+
 ## 1.12.2
 
 - 🗄️ **Converters can read SQLite databases.** dnsrecon's `--db` output is a database, and reading it as raw bytes glued neighbouring values into fake hostnames (`klassroom.cvtxtv`). Converters now read it cell by cell. Any other binary file is refused with a clear message instead of producing nonsense.
