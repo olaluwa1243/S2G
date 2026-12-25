@@ -621,6 +621,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     from . import chain_cli
     chain_cli.add_parsers(sub)
+    from . import n8n_cli
+    n8n_cli.add_parsers(sub)
     return p
 
 
@@ -645,6 +647,9 @@ def _main() -> None:
     elif a.cmd in ("chain", "run-chain"):
         from . import chain_cli
         sys.exit(chain_cli.cmd_chain(a))
+    elif a.cmd in ("serve", "n8n"):
+        from . import n8n_cli
+        sys.exit(n8n_cli.cmd_n8n(a))
     elif a.cmd == "gui":
         from .gui import main as gui_main
         sys.exit(gui_main([a.script] if a.script else []))

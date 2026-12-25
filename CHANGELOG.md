@@ -3,6 +3,13 @@
 What's new in each version. The section for a version becomes its GitHub Release notes,
 and that's what S2G shows people in **🔄 Check for updates**, so write it for users.
 
+## 1.9.0
+
+- ⚡ **n8n automation, set up for you.** Home now has **⚡ Automate with n8n** (and **⚡ n8n** in the footer). Press **Set up n8n for me** and S2G installs free, self-hosted n8n on your computer (Docker on Linux if you have it, otherwise Node.js), only reachable from this computer, then opens it.
+- 🔌 **Let n8n run your chains.** A new local trigger (off until you turn it on) lets n8n start your saved chains through a normal HTTP Request node. It listens on this computer only, needs a secret token, only runs saved chains with their declared parameters, and never makes a risky tool trusted for you.
+- 📋 **Ready workflow.** Pick a chain, press **Copy workflow**, paste it on n8n's canvas. Add a Schedule Trigger in front and it runs on its own.
+- 🖥️ Terminal too: `s2g n8n setup`, `s2g serve`, `s2g n8n template NAME`. See docs/n8n.md.
+
 ## 1.8.1
 
 - 🔗 **Chains now live on the Home screen.** A new **Your chains** row sits under Your apps. Click a chain to fill in its parameters, press **Run**, and watch the output live. Stop it any time, then open the results folder in one click. No terminal needed.

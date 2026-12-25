@@ -93,6 +93,7 @@ s2g run https://github.com/ffuf/ffuf   # a Go tool: S2G fetches its release
 s2g scan ~/tools          # find every Python tool in a folder
 s2g update                # check for a new version
 s2g run-chain recon --set target=example.com   # saved apps in a row (see docs/chains.md)
+s2g n8n setup                                     # free n8n that can run your chains (see docs/n8n.md)
 ```
 
 <p align="center">

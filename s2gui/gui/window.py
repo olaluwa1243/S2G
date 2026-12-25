@@ -148,8 +148,15 @@ class HomePage(QWidget):
         self.chain_new_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.chain_new_btn.setStyleSheet("color: #3fb950; padding: 2px 8px;")
         self.chain_new_btn.setToolTip("Link your saved apps: one runs, its file goes to the next. AI can draft it for you.")
+        self.chain_n8n_btn = QPushButton("⚡ Automate with n8n")
+        self.chain_n8n_btn.setFlat(True)
+        self.chain_n8n_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.chain_n8n_btn.setStyleSheet("color: #3fb950; padding: 2px 8px;")
+        self.chain_n8n_btn.setToolTip("Set up free n8n and let it run your chains on a schedule")
+        self.chain_n8n_btn.clicked.connect(lambda: self._n8n())
         crow.addWidget(self.chains_label)
         crow.addWidget(self.chain_new_btn)
+        crow.addWidget(self.chain_n8n_btn)
         self.chain_hint = QLabel("Run your saved apps one after another, passing results along. "
                                  "Describe it in plain English and AI drafts it.")
         self.chain_hint.setStyleSheet("color: gray; font-size: 12px;")
@@ -188,7 +195,15 @@ class HomePage(QWidget):
         self.update_btn.setToolTip("Check for a new version of S2G")
         self.update_btn.clicked.connect(self._open_updates)
         self.feedback_btn = QPushButton("💬 Feedback")
-        for b in (self.theme_btn, self.about_btn, self.feedback_btn, self.update_btn):
+        self.n8n_btn = QPushButton("⚡ n8n")
+        self.n8n_btn.setToolTip("Set up free n8n automation and let it run your chains")
+        self.n8n_btn.clicked.connect(self._n8n)
+        try:
+            from .. import trigger
+            trigger.autostart()
+        except Exception:
+            pass
+        for b in (self.theme_btn, self.about_btn, self.feedback_btn, self.update_btn, self.n8n_btn):
             b.setFlat(True)
             b.setStyleSheet("color: #888; font-size: 11px;")
             b.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -201,6 +216,7 @@ class HomePage(QWidget):
         frow.addWidget(foot)
         frow.addStretch(1)
         frow.addWidget(self.ai_btn)
+        frow.addWidget(self.n8n_btn)
         frow.addWidget(self.update_btn)
         frow.addWidget(self.theme_btn)
         frow.addWidget(self.feedback_btn)
@@ -255,6 +271,10 @@ class HomePage(QWidget):
     def _feedback(self) -> None:
         from .feedback_dialog import FeedbackDialog
         FeedbackDialog(self).exec()
+
+    def _n8n(self) -> None:
+        from .n8n_dialog import N8nDialog
+        N8nDialog(self).exec()
 
     def _about(self) -> None:
         from .dialogs import AboutDialog
