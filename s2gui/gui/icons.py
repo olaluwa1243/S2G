@@ -96,7 +96,18 @@ def refresh_all() -> None:
     app = QApplication.instance()
     if not app:
         return
-    for w in app.allWidgets():
+    # Walk the live widget trees from the top-level windows. QApplication.allWidgets() can hand back
+    # widgets that are already being destroyed, and touching those crashed the test run on CI.
+    from PySide6.QtWidgets import QWidget
+    from shiboken6 import isValid
+    seen = []
+    for top in app.topLevelWidgets():
+        if isValid(top):
+            seen.append(top)
+            seen.extend(top.findChildren(QWidget))
+    for w in seen:
+        if not isValid(w):
+            continue
         name = w.property("icon_name")
         if not name:
             continue
