@@ -277,3 +277,50 @@ def test_dialog_never_offers_a_tick_box(home, qapp):
     row.app.setCurrentIndex(1)
     items = [row.field.itemText(i) for i in range(row.field.count())]
     assert "shodan" not in items and "emails_file" in items
+
+
+# ── a list of results never goes into a setting like --ports ──────────────────────────
+
+NMAPISH = ('import argparse\np = argparse.ArgumentParser()\np.add_argument("target", nargs="?")\n'
+           'p.add_argument("--target-file", help="file of targets")\np.add_argument("--ports", help="ports to scan")\n'
+           'p.add_argument("--output-file", help="results")\np.parse_args()\n')
+
+
+def test_wrong_kind_of_field():
+    from s2gui import recipes
+    assert "ports" in recipes.wrong_kind_of_field("ports", "{prev}")
+    assert recipes.wrong_kind_of_field("exclude", "{work}/hosts.txt")
+    assert recipes.wrong_kind_of_field("target_file", "{prev}") == ""
+    assert recipes.wrong_kind_of_field("ports", "80,443") == ""            # a typed value is fine
+    assert recipes.wrong_kind_of_field("output_file", "{work}/ports.txt") == ""
+
+
+def test_recipe_and_dialog_refuse_ports_as_the_input(home, qapp):
+    from s2gui import __main__ as cli, recipes
+    from s2gui.gui.recipes_dialog import SlotRow
+    d = home / "t"
+    d.mkdir()
+    (d / "nm.py").write_text(NMAPISH)
+    cli.cmd_pin(cli.build_parser().parse_args(["pin", str(d / "nm.py"), "--name", "nm", "--no-sandbox", "--i-trust-this"]))
+    rec = recipes.get("recon-chain")
+    bad = recipes.fit(rec, {"subdomains": {"app": "nm", "in": "target"}, "portscan": {"app": "nm", "in": "ports"}})
+    assert any("ports" in p and "setting" in p for p in bad.problems)
+    slot = [s for s in rec.slots if s.role == "portscan"][0]
+    row = SlotRow(slot, store.apps())
+    row.app.setCurrentIndex(1)
+    items = [row.field.itemText(i) for i in range(row.field.count())]
+    assert "ports" not in items and row.field.currentText() == "target_file"
+
+
+def test_a_stored_chain_with_that_mistake_is_blocked_with_a_clear_message(home, capsys):
+    from s2gui import __main__ as cli
+    d = home / "t"
+    d.mkdir()
+    for n, src in (("nm", NMAPISH), ("subs", SUBS)):
+        (d / f"{n}.py").write_text(src)
+        cli.cmd_pin(cli.build_parser().parse_args(["pin", str(d / f"{n}.py"), "--name", n, "--no-sandbox", "--i-trust-this"]))
+    assert run("chain", "new", "bad", "--param", "target", "--step", "subs", "domain={target}", "out={work}/s.txt",
+               "--step", "nm", "ports={prev}") == 0
+    capsys.readouterr()
+    assert run("chain", "run", "bad", "--set", "target=a.com", "--dry-run") == 2
+    assert "looks like a ports setting" in capsys.readouterr().out

@@ -157,6 +157,25 @@ def fields_of(app: dict) -> tuple[list[str], list[str]]:
     return names, outs
 
 
+# Words in a field's name that say it is a different setting, not a list of targets or a results file.
+NOT_A_TARGET_LIST = {"port", "ports", "exclude", "script", "scripts", "extra", "profile", "speed", "timing", "intensity",
+                     "version", "proxy", "user", "username", "password", "pass", "token", "key", "wordlist", "cookie",
+                     "header", "headers", "agent", "ssl", "interface", "delay", "retries", "threads", "timeout"}
+
+
+def wrong_kind_of_field(field: str, value: str) -> str:
+    """Why a field can't be the place for a result file/list from an earlier step, or '' if it can.
+    Guards against `--ports hosts.txt` style mistakes: the value is a path from the chain, the field is a setting."""
+    if not any(m in value for m in ("{prev}", "{step", "{work}")):
+        return ""
+    words = set(re.split(r"[_\-\s]+", field.lower()))
+    hit = sorted(words & NOT_A_TARGET_LIST)
+    if hit:
+        return (f"{field!r} looks like a {hit[0]} setting, not a place for a file of results ({value}). "
+                f"Use the field that takes a list of targets (often target_file or hosts_file).")
+    return ""
+
+
 TEXT_WIDGETS = ("text", "file", "folder", "textarea", "password")
 
 
@@ -166,6 +185,11 @@ def value_fields(app: dict) -> list[str]:
     from .analyzer import analyze
     rep = analyze(app["script"])
     return [f.name for f in rep.inputs if f.widget in TEXT_WIDGETS]
+
+
+def input_fields(app: dict, value: str = "{prev}") -> list[str]:
+    """value_fields minus the ones that are clearly some other setting for a value like `value`."""
+    return [n for n in value_fields(app) if not wrong_kind_of_field(n, value)]
 
 
 def guess_in_field(slot: Slot, names: list[str], outs: list[str]) -> Optional[str]:
@@ -216,6 +240,9 @@ def fit(recipe: Recipe, choice: dict[str, dict], name: str = "") -> Fit:
         if inf and inf in names and inf not in value_fields(app):
             problems.append(f"{s.get('label') or role}: {inf!r} on {app['name']} is a tick box or a choice, so it "
                             f"can't take a value like {slot.in_value}. Pick a text or file field instead.")
+            continue
+        if inf and (why := wrong_kind_of_field(inf, slot.in_value)):
+            problems.append(f"{s.get('label') or role}: {why}")
             continue
         if not inf or inf not in names:
             problems.append(f"{s.get('label') or role}: which field of {app['name']} takes the input? "

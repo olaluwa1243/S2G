@@ -3,6 +3,10 @@
 What's new in each version. The section for a version becomes its GitHub Release notes,
 and that's what S2G shows people in **🔄 Check for updates**, so write it for users.
 
+## 1.14.2
+
+- 🎯 **Results never go into a setting.** A real run put the hosts file into nmap's `--ports` option, which can only fail. S2G now knows that a field named like a port, exclude, script, profile, speed, proxy, password or token setting is not the place for a list from an earlier step. Recipes won't offer those fields, a recipe handed one explains why, and a chain you already saved with that mistake is stopped before it runs, with a plain message.
+
 ## 1.14.1
 
 - 🧯 **Recipes no longer offer tick boxes as a step's input.** A tick box like dnsrecon's `--shodan` or `-a` can't receive a domain or a file, but the Recipes window used to list it, and a chain built on it could never work. Now only text and file fields are offered, a recipe that is handed a tick box says so, and a tool with no fitting field shows "no obvious input, so this may be the wrong tool" instead of inviting a guess. This was the cause of the "would not reach the command" errors on chains built from Recipes.

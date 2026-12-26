@@ -58,7 +58,7 @@ class SlotRow(QWidget):
         except Exception as e:
             self.note.setText(f"⚠️ can't read it ({e})")
             return
-        can = set(recipes.value_fields(app))
+        can = set(recipes.input_fields(app, self.slot.in_value))
         ins = [n for n in names if n not in outs and n in can]
         self.field.addItems(ins)
         g = recipes.guess_in_field(self.slot, names, outs)

@@ -262,6 +262,11 @@ def preflight(chain: ch.Chain, params: dict[str, str], work: Path,
         except ValueError as e:
             problems.append(f"{tag}: {e}")
             continue
+        from . import recipes as _rc
+        wrong = [w for k, raw in step.set.items() if (w := _rc.wrong_kind_of_field(k, raw))]
+        if wrong:
+            problems.append(f"{tag}: {wrong[0]} Fix it in the chain, or rebuild it from 📖 Recipes.")
+            continue
         lost = _lost_values(step, filled, plan.preview)
         if lost:
             problems.append(f"{tag}: {', '.join(lost)} would not reach the command S2G runs "
