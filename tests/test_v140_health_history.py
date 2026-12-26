@@ -239,3 +239,41 @@ def test_scope_commands(home, capsys):
     assert run_scope("add", "not a target") == 2
     assert run_scope("rm", "example.com") == 0 and scope.load() == ["10.0.0.0/24"]
     assert run_scope("clear") == 0 and scope.load() == []
+
+
+# ── recipes never use a tick box as a step's input ────────────────────────────────────
+
+TICKY = ('import argparse\np = argparse.ArgumentParser()\np.add_argument("--domain")\n'
+         'p.add_argument("--shodan", action="store_true", help="use shodan")\n'
+         'p.add_argument("--emails-file", help="file of emails")\n'
+         'p.add_argument("--out", help="results")\np.parse_args()\n')
+
+
+def test_recipe_rejects_a_tick_box_as_input(home):
+    from s2gui import __main__ as cli, recipes
+    d = home / "t"
+    d.mkdir()
+    (d / "ticky.py").write_text(TICKY)
+    assert cli.cmd_pin(cli.build_parser().parse_args(
+        ["pin", str(d / "ticky.py"), "--name", "ticky", "--no-sandbox", "--i-trust-this"])) == 0
+    app = store.apps()[0]
+    assert recipes.value_fields(app) == ["domain", "emails_file", "out"]
+    rec = recipes.get("emails-from-page")
+    bad = recipes.fit(rec, {"harvester": {"app": "ticky"}, "lookup": {"app": "ticky", "in": "shodan"}})
+    assert any("tick box" in p for p in bad.problems)
+    good = recipes.fit(rec, {"harvester": {"app": "ticky"}, "lookup": {"app": "ticky"}})
+    assert not good.problems and good.chain["steps"][2]["set"]["emails_file"] == "{prev}"
+
+
+def test_dialog_never_offers_a_tick_box(home, qapp):
+    from s2gui import __main__ as cli, recipes
+    from s2gui.gui.recipes_dialog import SlotRow
+    d = home / "t"
+    d.mkdir()
+    (d / "ticky.py").write_text(TICKY)
+    cli.cmd_pin(cli.build_parser().parse_args(["pin", str(d / "ticky.py"), "--name", "ticky", "--no-sandbox", "--i-trust-this"]))
+    slot = recipes.get("emails-from-page").slots[1]
+    row = SlotRow(slot, store.apps())
+    row.app.setCurrentIndex(1)
+    items = [row.field.itemText(i) for i in range(row.field.count())]
+    assert "shodan" not in items and "emails_file" in items

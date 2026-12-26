@@ -157,6 +157,17 @@ def fields_of(app: dict) -> tuple[list[str], list[str]]:
     return names, outs
 
 
+TEXT_WIDGETS = ("text", "file", "folder", "textarea", "password")
+
+
+def value_fields(app: dict) -> list[str]:
+    """Fields that can receive a value like a domain or a file path. Tick boxes, dropdowns and numbers can't,
+    so they are never offered as a step's input."""
+    from .analyzer import analyze
+    rep = analyze(app["script"])
+    return [f.name for f in rep.inputs if f.widget in TEXT_WIDGETS]
+
+
 def guess_in_field(slot: Slot, names: list[str], outs: list[str]) -> Optional[str]:
     have = {_norm(n): n for n in names if n not in outs}
     for alias in slot.in_aliases:
@@ -202,6 +213,10 @@ def fit(recipe: Recipe, choice: dict[str, dict], name: str = "") -> Fit:
             continue
         slot = next(x for x in recipe.slots if x.role == role)
         inf = pick.get("in") or guess_in_field(slot, names, outs)
+        if inf and inf in names and inf not in value_fields(app):
+            problems.append(f"{s.get('label') or role}: {inf!r} on {app['name']} is a tick box or a choice, so it "
+                            f"can't take a value like {slot.in_value}. Pick a text or file field instead.")
+            continue
         if not inf or inf not in names:
             problems.append(f"{s.get('label') or role}: which field of {app['name']} takes the input? "
                             f"Its fields: {', '.join(names) or 'none'}.")

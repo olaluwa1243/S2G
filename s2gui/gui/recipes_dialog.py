@@ -58,14 +58,18 @@ class SlotRow(QWidget):
         except Exception as e:
             self.note.setText(f"⚠️ can't read it ({e})")
             return
-        ins = [n for n in names if n not in outs]
+        can = set(recipes.value_fields(app))
+        ins = [n for n in names if n not in outs and n in can]
         self.field.addItems(ins)
         g = recipes.guess_in_field(self.slot, names, outs)
         if g:
             self.field.setCurrentText(g)
             self.note.setText("✓ matched")
         else:
-            self.note.setText("⚠️ pick the field")
+            self.note.setText("⚠️ no obvious input, so this may be the wrong tool")
+            self.note.setToolTip("None of this tool's text or file fields looks like the input this step needs "
+                                 f"({', '.join(self.slot.in_aliases[:4])}…). Pick a field only if you know the tool takes it, "
+                                 "or get a fitting tool from the Tool shelf.")
             self.field.setCurrentIndex(-1)
 
     def choice(self) -> dict:

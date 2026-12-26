@@ -3,6 +3,10 @@
 What's new in each version. The section for a version becomes its GitHub Release notes,
 and that's what S2G shows people in **🔄 Check for updates**, so write it for users.
 
+## 1.14.1
+
+- 🧯 **Recipes no longer offer tick boxes as a step's input.** A tick box like dnsrecon's `--shodan` or `-a` can't receive a domain or a file, but the Recipes window used to list it, and a chain built on it could never work. Now only text and file fields are offered, a recipe that is handed a tick box says so, and a tool with no fitting field shows "no obvious input, so this may be the wrong tool" instead of inviting a guess. This was the cause of the "would not reach the command" errors on chains built from Recipes.
+
 ## 1.14.0
 
 - ⚠️ **"Done" no longer lies.** If a step finishes without an error but found nothing (nmap says `0 hosts up`, a converter passed on 0 hosts, an output file is empty), S2G marks the step with a warning, says so in the final line and the report, and puts a warning on the chain's Home card. The exit code stays 0, so your automations don't break.
