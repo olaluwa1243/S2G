@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (QCheckBox, QDialog, QFileDialog, QFormLayout, QFr
 
 from .. import ai, chain_ai, chain_cli, osinfo
 from .. import chains as ch
+from . import icons
 from . import store
 from .apps import STATUS_ICON, time_ago
 
@@ -160,7 +161,8 @@ class ChainsGrid(QWidget):
 
 # ── run dialog ────────────────────────────────────────────────────────────────────────
 
-STATE_ICON = {"waiting": "○", "running": "⏳", "ok": "✅", "failed": "💥", "skipped": "⏭️", "stopped": "⏹️"}
+STATE_ICON = {"waiting": ("circle", "muted"), "running": ("loader", "accent"), "ok": ("circle-check", "ok"),
+              "failed": ("circle-x", "danger"), "skipped": ("skip-forward", "muted"), "stopped": ("square", "warn")}
 
 
 def human_size(n: int) -> str:
@@ -182,21 +184,25 @@ class StepRow(QFrame):
         self.setProperty("state", "waiting")
         row = QHBoxLayout(self)
         row.setContentsMargins(12, 8, 12, 8)
-        self.mark = QLabel(STATE_ICON["waiting"])
+        self.mark = icons.label(*STATE_ICON["waiting"], 18)
         self.mark.setFixedWidth(26)
-        self.title = QLabel(f"<b>{index}. {icon} {name}</b>")
+        self.title = QLabel(f"<b>{index}. {name}</b>")
+        self.glyph = icons.glyph(icon, 18, "muted")
         self.detail = QLabel("waiting")
         self.detail.setProperty("role", "muted")
+        self.detail.setProperty("mono", True)
         self.timing = QLabel("")
         self.timing.setProperty("role", "muted")
         row.addWidget(self.mark)
+        row.addWidget(self.glyph)
         row.addWidget(self.title)
         row.addWidget(self.detail, 1)
         row.addWidget(self.timing)
 
     def set_state(self, state: str, detail: str = "", seconds: Optional[float] = None) -> None:
         self.setProperty("state", state)
-        self.mark.setText(STATE_ICON.get(state, "○"))
+        name, kind = STATE_ICON.get(state, STATE_ICON["waiting"])
+        icons.retint_label(self.mark, name, kind, 18)
         if detail or state != "running":
             self.detail.setText(detail or {"waiting": "waiting", "running": "running…"}.get(state, ""))
         if seconds is not None:
@@ -208,6 +214,16 @@ class StepRow(QFrame):
     def tick(self) -> None:
         if self.property("state") == "running" and self.started:
             self.timing.setText(f"{int(time.time() - self.started)}s")
+
+    def pulse(self) -> None:
+        """Called on a slow timer: the running card breathes between two border strengths."""
+        if self.property("state") == "running":
+            self.setProperty("beat", not bool(self.property("beat")))
+            st = self.style()
+            st.unpolish(self)
+            st.polish(self)
+        elif self.property("beat"):
+            self.setProperty("beat", False)
 
 
 class RunChainDialog(QDialog):
@@ -221,16 +237,21 @@ class RunChainDialog(QDialog):
         self.rec = rec
         self.worker: Optional[ChainProcess] = None
         self.rows: dict[int, StepRow] = {}
-        self.setWindowTitle(f"{rec.get('icon', '🔗')} {rec.get('name', 'Chain')}")
+        self.setWindowTitle(rec.get("name", "Chain"))
         self.resize(900, 720)
         lay = QVBoxLayout(self)
         lay.setSpacing(10)
-        title = QLabel(f"{rec.get('icon', '🔗')}  {rec.get('name', '')}")
+        title = QLabel(rec.get("name", ""))
         title.setProperty("role", "title")
+        trow = QHBoxLayout()
+        trow.setSpacing(10)
+        trow.addWidget(icons.glyph(rec.get("icon", "🔗"), 26, "accent"))
+        trow.addWidget(title)
+        trow.addStretch(1)
         sub = QLabel(rec.get("description") or steps_text(rec))
         sub.setProperty("role", "muted")
         sub.setWordWrap(True)
-        lay.addWidget(title)
+        lay.addLayout(trow)
         lay.addWidget(sub)
 
         self.fields: dict[str, QLineEdit] = {}
@@ -273,8 +294,12 @@ class RunChainDialog(QDialog):
         self.bar = QProgressBar()
         self.bar.setTextVisible(False)
         self.bar.setFixedHeight(8)
+        from PySide6.QtCore import QEasingCurve, QPropertyAnimation
+        self._ease = QPropertyAnimation(self.bar, b"value", self)
+        self._ease.setDuration(350)
+        self._ease.setEasingCurve(QEasingCurve.Type.OutCubic)
         lay.addWidget(self.bar)
-        self.status = QLabel("")
+        self.status = icons.StatusLine("")
         self.status.setWordWrap(True)
         lay.addWidget(self.status)
         lay.addWidget(self.fix_btn)
@@ -313,6 +338,9 @@ class RunChainDialog(QDialog):
         self.clock = QTimer(self)
         self.clock.timeout.connect(lambda: [r.tick() for r in self.rows.values()])
         self.clock.start(1000)
+        self.beat = QTimer(self)
+        self.beat.timeout.connect(lambda: [r.pulse() for r in self.rows.values()])
+        self.beat.start(800)
         self._files: dict[int, list[str]] = {}
         self.check_btn.clicked.connect(lambda: self.start(dry=True))
         self.run_btn.clicked.connect(lambda: self.start(dry=False))
@@ -321,6 +349,13 @@ class RunChainDialog(QDialog):
         self.report_btn.clicked.connect(self.open_report)
 
     # -- step rows
+    def _glide(self, value: int) -> None:
+        """Move the progress bar to `value` with an easing curve instead of a jump."""
+        self._ease.stop()
+        self._ease.setStartValue(self.bar.value())
+        self._ease.setEndValue(value)
+        self._ease.start()
+
     def _clear_rows(self) -> None:
         for r in self.rows.values():
             r.hide()
@@ -368,7 +403,7 @@ class RunChainDialog(QDialog):
             st = ev.get("status", "ok")
             self.rows[ev["i"]].set_state(st, {"ok": "done", "failed": "failed", "stopped": "stopped"}.get(st, ""),
                                          ev.get("seconds"))
-            self.bar.setValue(sum(1 for r in self.rows.values() if r.property("state") in ("ok", "failed", "stopped")))
+            self._glide(sum(1 for r in self.rows.values() if r.property("state") in ("ok", "failed", "stopped")))
         elif kind == "done":
             for s in ev.get("steps", []):
                 r = self.rows.get(s["i"])
@@ -497,7 +532,7 @@ class RunChainDialog(QDialog):
         else:
             self.status.setText({0: "✅ Done.", 130: "⏹️ Stopped."}.get(code, f"💥 Stopped, a step failed (code {code})."))
             if code == 0:
-                self.bar.setValue(self.bar.maximum())
+                self._glide(self.bar.maximum())
         self.rec = store.chain(self.chain_id) or self.rec
         self.open_btn.setEnabled(bool(self.rec.get("last_work") and Path(self.rec["last_work"]).is_dir()))
         self.report_btn.setEnabled(self._report_path() is not None)
@@ -584,7 +619,7 @@ class BuilderDialog(QDialog):
         self.text.setPlainText(self._initial())
         self.text.textChanged.connect(self._edited)
         lay.addWidget(self.text, 1)
-        self.status = QLabel("")
+        self.status = icons.StatusLine("")
         self.status.setWordWrap(True)
         self.status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         lay.addWidget(self.status)

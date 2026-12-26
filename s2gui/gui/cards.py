@@ -12,6 +12,7 @@ class Card(QToolButton):
         super().__init__(parent)
         self._parts = [p for p in (f"{icon}", title, status, detail) if p]
         self.setProperty("tile", True)
+        self.setProperty("keep_emoji", True)      # its text() is a summary, never a label to turn into an icon
         self.setToolTip(tip)
         self.setMinimumSize(190, 120)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
@@ -19,8 +20,8 @@ class Card(QToolButton):
         col = QVBoxLayout(self)
         col.setContentsMargins(14, 12, 14, 12)
         col.setSpacing(2)
-        ic = QLabel(icon)
-        ic.setStyleSheet("font-size: 24px; background: transparent;")
+        from .icons import glyph
+        ic = glyph(icon, 26, "accent")
         nm = QLabel(title)
         nm.setStyleSheet("font-size: 14px; font-weight: 600; background: transparent;")
         nm.setWordWrap(True)
@@ -36,7 +37,9 @@ class Card(QToolButton):
         col.addStretch(1)
         for lb in self.findChildren(QLabel):
             lb.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-            lb.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            if lb is not ic:
+                lb.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        col.setAlignment(ic, Qt.AlignmentFlag.AlignLeft)
 
     @staticmethod
     def _elide(s: str, n: int = 34) -> str:

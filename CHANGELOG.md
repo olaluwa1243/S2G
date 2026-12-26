@@ -3,6 +3,13 @@
 What's new in each version. The section for a version becomes its GitHub Release notes,
 and that's what S2G shows people in **🔄 Check for updates**, so write it for users.
 
+## 1.13.0
+
+- 🎛️ **A sharper, calmer look.** S2G's own buttons, sidebar, cards and status marks now use one set of clean line icons (Lucide, ISC licence, bundled, works offline) that change colour with the theme, instead of emoji. The emoji you picked for your own apps and chains stay exactly as you chose them.
+- 🟢 **Run window reads like a console.** Step marks are real status icons (done, running, failed, skipped), the running step glows and breathes, settings and paths use a monospace font, and the progress bar glides instead of jumping.
+- ✨ **Small touches.** The active sidebar item gets an accent bar, cards light up on hover, and icons re-tint the moment you switch theme.
+- 💡 Your saved theme is kept. If S2G still looks light, press **Theme** at the bottom until it says dark.
+
 ## 1.12.3
 
 - 👀 **Step cards show what each step will be given.** Before you press Run, every card in the chain window now lists its settings, like `domain = {target}, json = {work}/subdomains.json`, so a wrong field is visible at a glance.

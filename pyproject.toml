@@ -1,6 +1,6 @@
 [project]
 name = "s2gui"
-version = "1.12.3"
+version = "1.13.0"
 description = "S2G (Script to GUI): run any Python tool without the terminal"
 readme = "README.md"
 authors = [{ name = "Olayade Omobolarinwa" }]
@@ -26,7 +26,7 @@ build-backend = "setuptools.build_meta"
 include = ["s2gui*"]
 
 [tool.setuptools.package-data]
-s2gui = ["assets/*"]
+s2gui = ["assets/*", "assets/icons/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

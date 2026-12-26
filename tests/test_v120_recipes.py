@@ -156,7 +156,7 @@ def test_run_window_shows_steps_and_results(pinned, qapp):
     d._event({"e": "start", "i": 1})
     assert d.rows[1].property("state") == "running"
     d._event({"e": "end", "i": 1, "status": "ok", "seconds": 1.5})
-    assert d.rows[1].property("state") == "ok" and d.bar.value() == 1
+    assert d.rows[1].property("state") == "ok" and d._ease.endValue() == 1
     d._event({"e": "done", "status": "failed", "steps": [
         {"i": 1, "app": "a", "status": "ok", "seconds": 1.5, "files": [__file__], "note": ""},
         {"i": 2, "app": "b", "status": "skipped", "seconds": 0, "files": [], "note": "an earlier step failed"}]})

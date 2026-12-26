@@ -168,7 +168,7 @@ class HomePage(QWidget):
         lay.addWidget(self.bottom_space, 1)
         ok, why = sb.availability()
         frow = QHBoxLayout()
-        self.foot = foot = QLabel(f"v{__version__}  ·  " + ("🛡️ sandbox ready (bubblewrap)" if ok else f"⚠️ no sandbox: {why}"))
+        self.foot = foot = QLabel(f"v{__version__}  ·  " + ("sandbox ready (bubblewrap)" if ok else f"no sandbox: {why}"))
         foot.setStyleSheet("color: #888; font-size: 11px;")
         self.ai_btn = QPushButton()
         self.ai_btn.setFlat(True)
@@ -212,7 +212,10 @@ class HomePage(QWidget):
 
     def _theme_label(self) -> None:
         from . import theme
-        self.theme_btn.setText(theme.LABELS[theme.current()])
+        from . import icons
+        mode = theme.current()
+        self.theme_btn.setText(theme.LABELS[mode])
+        icons.set_icon(self.theme_btn, theme.THEME_ICON[mode], "muted", 14)
 
     def _cycle_theme(self) -> None:
         from PySide6.QtWidgets import QApplication

@@ -126,6 +126,9 @@ QPlainTextEdit, QTextEdit {{ font-family: {MONO_FONTS}; }}
 
 QCheckBox, QRadioButton {{ spacing: 8px; }}
 QLabel[role="muted"] {{ color: {t['muted']}; }}
+QLabel[mono="true"] {{ font-family: {MONO_FONTS}; font-size: 12px; }}
+QFrame#sidebar QPushButton[active="true"] {{ border-left: 3px solid {t['accent']}; border-top-left-radius: 2px; border-bottom-left-radius: 2px; }}
+QToolButton[tile="true"]:hover {{ border-color: {t['accent']}; }}
 QLabel[role="title"] {{ font-size: 26px; font-weight: 700; }}
 QLabel[role="h2"] {{ font-size: 15px; font-weight: 600; }}
 QLabel[role="section"] {{ font-size: 12px; font-weight: 600; color: {t['muted']}; letter-spacing: 1px; }}
@@ -178,6 +181,8 @@ QHeaderView::section {{ background: {t['surface2']}; color: {t['muted']}; border
                         border-bottom: 1px solid {t['border']}; padding: 6px 10px; font-weight: 600; }}
 QFrame[step="true"] {{ background: {t['surface']}; border: 1px solid {t['border']}; border-radius: 10px; }}
 QFrame[step="true"][state="running"] {{ border-color: {t['accent']}; background: {t['accent_dim']}; }}
+QFrame[step="true"][state="running"][beat="true"] {{ border-color: {t['accent_hover']}; }}
+QFrame[step="true"][state="ok"] {{ border-color: {t['border_strong']}; }}
 QFrame[step="true"][state="failed"] {{ border-color: {t['danger']}; }}
 QFrame[step="true"] QLabel {{ background: transparent; }}
 QGroupBox {{ border: 1px solid {t['border']}; border-radius: 10px; margin-top: 12px; padding-top: 10px; }}
