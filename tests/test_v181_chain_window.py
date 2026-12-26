@@ -114,12 +114,12 @@ def test_run_dialog_checks_then_runs_for_real(qapp, home, recon):
     d = RunChainDialog(recon["id"])
     d.fields["target"].setText("example.com")
     d.start(dry=True)
-    assert wait_for(qapp, lambda: d.worker and not d.worker.isRunning())
+    assert wait_for(qapp, lambda: d.worker and not d.worker.isRunning() and "Looks good" in d.status.text())
     assert "Looks good" in d.status.text() and "<result of step 1>" in d.log.toPlainText()
     assert store.chains()[0]["last_run"] is None          # a check runs nothing
 
     d.start(dry=False)
-    assert wait_for(qapp, lambda: d.worker and not d.worker.isRunning())
+    assert wait_for(qapp, lambda: d.worker and not d.worker.isRunning() and d.status.text() == "✅ Done.")
     text = d.log.toPlainText()
     assert d.status.text() == "✅ Done." and "2 of 2 step(s) worked" in text
     assert "\x1b" not in text
@@ -134,7 +134,7 @@ def test_run_dialog_shows_a_failed_step(qapp, home, tools):
     run("chain", "new", "bad", "--step", "boom")
     d = RunChainDialog(store.chains()[0]["id"])
     d.start(dry=False)
-    assert wait_for(qapp, lambda: d.worker and not d.worker.isRunning())
+    assert wait_for(qapp, lambda: d.worker and not d.worker.isRunning() and "a step failed" in d.status.text())
     assert "a step failed" in d.status.text() and "exit code 3" in d.log.toPlainText()
     assert d.run_btn.isEnabled() and not d.stop_btn.isEnabled()
 
