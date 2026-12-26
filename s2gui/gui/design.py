@@ -182,6 +182,8 @@ QHeaderView::section {{ background: {t['surface2']}; color: {t['muted']}; border
 QFrame[step="true"] {{ background: {t['surface']}; border: 1px solid {t['border']}; border-radius: 10px; }}
 QFrame[step="true"][state="running"] {{ border-color: {t['accent']}; background: {t['accent_dim']}; }}
 QFrame[step="true"][state="running"][beat="true"] {{ border-color: {t['accent_hover']}; }}
+QFrame[step="true"][state="warn"] {{ border-color: {t['warn']}; }}
+QPlainTextEdit[mono="true"] {{ font-family: {MONO_FONTS}; font-size: 12px; }}
 QFrame[step="true"][state="ok"] {{ border-color: {t['border_strong']}; }}
 QFrame[step="true"][state="failed"] {{ border-color: {t['danger']}; }}
 QFrame[step="true"] QLabel {{ background: transparent; }}

@@ -12,7 +12,7 @@ from typing import Callable, Optional
 
 from PySide6.QtCore import Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QFont, QTextCursor
-from PySide6.QtWidgets import (QCheckBox, QDialog, QFileDialog, QFormLayout, QFrame, QGridLayout, QHBoxLayout,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QFrame, QGridLayout, QHBoxLayout,
                                QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QProgressBar,
                                QPushButton, QTableWidget, QTableWidgetItem, QTabWidget, QTextBrowser,
                                QVBoxLayout, QWidget)
@@ -118,6 +118,8 @@ class ChainsGrid(QWidget):
     def _tile(self, rec: dict):
         from .cards import Card
         status = STATUS_ICON.get({"failed": "crash"}.get(rec.get("last_status") or "", rec.get("last_status") or ""), "")
+        if rec.get("last_status") == "ok" and rec.get("last_warn"):
+            status = STATUS_ICON["warn"]
         last = f"{status} {time_ago(rec.get('last_run'))}".strip() if rec.get("last_run") else "never run"
         t = Card(rec.get("icon", "🔗"), rec["name"], last, steps_text(rec),
                  f"{steps_text(rec)}\nClick to run · right-click for more")
@@ -162,7 +164,9 @@ class ChainsGrid(QWidget):
 # ── run dialog ────────────────────────────────────────────────────────────────────────
 
 STATE_ICON = {"waiting": ("circle", "muted"), "running": ("loader", "accent"), "ok": ("circle-check", "ok"),
-              "failed": ("circle-x", "danger"), "skipped": ("skip-forward", "muted"), "stopped": ("square", "warn")}
+              "failed": ("circle-x", "danger"), "skipped": ("skip-forward", "muted"), "stopped": ("square", "warn"),
+              "warn": ("triangle-alert", "warn")}
+FINISHED = ("ok", "failed", "stopped", "warn")
 
 
 def human_size(n: int) -> str:
@@ -329,8 +333,23 @@ class RunChainDialog(QDialog):
         self.tabs.addTab(self.table, "Results")
         self.tabs.addTab(self.report_view, "Report")
         self.tabs.addTab(self.log, "Log")
+        self.changes_page = QWidget()
+        cl = QVBoxLayout(self.changes_page)
+        cl.setContentsMargins(8, 8, 8, 8)
+        top = QHBoxLayout()
+        top.addWidget(QLabel("Compare the newest run with:"))
+        self.compare_to = QComboBox()
+        self.compare_to.currentIndexChanged.connect(self._show_changes)
+        top.addWidget(self.compare_to, 1)
+        cl.addLayout(top)
+        self.changes = QPlainTextEdit()
+        self.changes.setReadOnly(True)
+        self.changes.setProperty("mono", True)
+        cl.addWidget(self.changes, 1)
+        self.tabs.addTab(self.changes_page, "Changes")
         lay.addWidget(self.tabs, 1)
         self._load_report()
+        self._load_changes()
         close = QPushButton("Close")
         close.clicked.connect(self.close)
         lay.addWidget(close, alignment=Qt.AlignmentFlag.AlignRight)
@@ -403,7 +422,7 @@ class RunChainDialog(QDialog):
             st = ev.get("status", "ok")
             self.rows[ev["i"]].set_state(st, {"ok": "done", "failed": "failed", "stopped": "stopped"}.get(st, ""),
                                          ev.get("seconds"))
-            self._glide(sum(1 for r in self.rows.values() if r.property("state") in ("ok", "failed", "stopped")))
+            self._glide(sum(1 for r in self.rows.values() if r.property("state") in FINISHED))
         elif kind == "done":
             for s in ev.get("steps", []):
                 r = self.rows.get(s["i"])
@@ -415,6 +434,9 @@ class RunChainDialog(QDialog):
                     r.set_state("skipped", s.get("note") or "skipped")
                 elif s["status"] == "failed":
                     r.set_state("failed", s.get("note") or "failed", s.get("seconds"))
+                elif s["status"] == "ok" and s.get("warn"):
+                    r.set_state("warn", "looked empty: " + s["warn"], s.get("seconds"))
+                    r.detail.setToolTip("This step finished without an error, but " + s["warn"] + ".")
                 elif files:
                     shown = ", ".join(Path(f).name for f in files[:2]) + (" …" if len(files) > 2 else "")
                     r.set_state(s["status"], "→ " + shown, s.get("seconds"))
@@ -443,6 +465,29 @@ class RunChainDialog(QDialog):
         it = self.table.item(row, 1)
         if it and it.data(Qt.ItemDataRole.UserRole):
             QDesktopServices.openUrl(QUrl.fromLocalFile(it.data(Qt.ItemDataRole.UserRole)))
+
+    def _load_changes(self) -> None:
+        """Fill the Changes tab: how the newest run differs from an earlier one."""
+        from .. import history
+        self._runs = [r for r in history.list_runs(self.rec.get("name", "")) if r.status in ("ok", "?")]
+        self.compare_to.blockSignals(True)
+        self.compare_to.clear()
+        for r in self._runs[1:]:
+            self.compare_to.addItem(r.label, r.name)
+        self.compare_to.blockSignals(False)
+        self._show_changes()
+
+    def _show_changes(self, *_a) -> None:
+        from .. import history
+        if len(getattr(self, "_runs", [])) < 2:
+            self.changes.setPlainText("Run this chain twice and this tab shows what changed between the runs: "
+                                      "new hosts, ports that opened or closed, things that went away.")
+            self.compare_to.setEnabled(False)
+            return
+        self.compare_to.setEnabled(True)
+        old = self._runs[1 + max(0, self.compare_to.currentIndex())]
+        new = self._runs[0]
+        self.changes.setPlainText(history.format_diff(history.diff(old.path, new.path), old.label, new.label))
 
     def _load_report(self) -> None:
         w = self.rec.get("last_work")
@@ -530,7 +575,11 @@ class RunChainDialog(QDialog):
         if dry:
             self.status.setText("✅ Looks good. Nothing was run." if code == 0 else "❌ Not ready, see the Log tab.")
         else:
-            self.status.setText({0: "✅ Done.", 130: "⏹️ Stopped."}.get(code, f"💥 Stopped, a step failed (code {code})."))
+            empty = sum(1 for r in self.rows.values() if r.property("state") == "warn")
+            if code == 0 and empty:
+                self.status.setText(f"⚠️ Done, but {empty} step(s) looked empty. Check the results before you trust them.")
+            else:
+                self.status.setText({0: "✅ Done.", 130: "⏹️ Stopped."}.get(code, f"💥 Stopped, a step failed (code {code})."))
             if code == 0:
                 self._glide(self.bar.maximum())
         self.rec = store.chain(self.chain_id) or self.rec
@@ -538,6 +587,7 @@ class RunChainDialog(QDialog):
         self.report_btn.setEnabled(self._report_path() is not None)
         if not dry:
             self._load_report()
+            self._load_changes()
         self.changed.emit()
 
     def stop(self) -> None:

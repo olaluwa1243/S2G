@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import re
 import shutil
@@ -32,7 +33,7 @@ def add_parsers(sub) -> None:
         p.add_argument("--timeout", type=float, metavar="SECONDS", help="stop any single step after N seconds")
 
     pc = sub.add_parser("chain", help="saved apps in a row, passing results along as files")
-    pc.add_argument("action", choices=["list", "show", "new", "rm", "export", "import", "run"])
+    pc.add_argument("action", choices=["list", "show", "new", "rm", "export", "import", "run", "history", "diff"])
     pc.add_argument("name", nargs="?", help="the chain's name (a file for 'import')")
     pc.add_argument("--param", action="append", metavar="NAME[=DEFAULT]",
                     help="(new) a value you give each run, like target")
@@ -41,6 +42,8 @@ def add_parsers(sub) -> None:
     pc.add_argument("--description", help="(new) one line about what it does")
     pc.add_argument("--replace", action="store_true", help="(new, import) overwrite a chain with the same name")
     pc.add_argument("--file", metavar="FILE", help="(export) write to a file instead of printing")
+    pc.add_argument("--from", dest="run_from", metavar="RUN", help="(diff) the older run: a folder name, or prev (default)")
+    pc.add_argument("--to", dest="run_to", metavar="RUN", help="(diff) the newer run: a folder name, or last (default)")
     run_opts(pc)
 
     pe = sub.add_parser("recipe", help="ready-made chains that fit onto your saved apps")
@@ -55,6 +58,10 @@ def add_parsers(sub) -> None:
     pa.add_argument("action", choices=["show", "unset"])
     pa.add_argument("name", help="the saved app")
     pa.add_argument("fields", nargs="*", help="(unset) fields to forget")
+
+    ps = sub.add_parser("scope", help="the targets you are allowed to test; chains refuse anything else")
+    ps.add_argument("action", choices=["list", "add", "rm", "check", "clear"])
+    ps.add_argument("items", nargs="*", help="a domain, an IP or a CIDR range (a domain covers its subdomains)")
 
     pr = sub.add_parser("run-chain", help="run a saved chain")
     pr.add_argument("name")
@@ -332,7 +339,10 @@ def _work_folder(chain_name: str, out: Optional[str]) -> tuple[Path, bool]:
     if out:
         return Path(out).expanduser().resolve(), False
     base = data_dir() / "chain-runs" / _slug(chain_name)
-    return base / time.strftime("%Y%m%d-%H%M%S"), True
+    t = time.time()
+    while (base / time.strftime("%Y%m%d-%H%M%S", time.localtime(t))).exists():
+        t += 1                      # two runs in the same second (a trigger, a script) each get their own folder
+    return base / time.strftime("%Y%m%d-%H%M%S", time.localtime(t)), True
 
 
 def _prune(work: Path) -> None:
@@ -381,6 +391,8 @@ def cmd_run(a: argparse.Namespace, rec: dict) -> int:
         return 2
     work, auto = _work_folder(chain.name, a.out)
     problems, prepared = preflight(chain, params, work, a.i_trust_this)
+    from . import scope
+    problems = scope.problems(params) + problems
     icon = rec.get("icon") or "🔗"
     print(f"{icon} {chain.name}: {len(chain.steps)} step(s)")
     if problems:
@@ -405,14 +417,22 @@ def cmd_run(a: argparse.Namespace, rec: dict) -> int:
     parser = cli.build_parser()
     by_index = {p.index: p for p in prepared}
 
+    step_text: dict[int, str] = {}
+
     def run_step(i: int, step: ch.Step, values: dict, work_dir: Path) -> int:
         _event(e="start", i=i)
         t0 = time.time()
+        buf = io.StringIO()
+        outer = sys.stdout
+        sys.stdout = _Tee(outer, buf)          # keep what this step printed, to judge it afterwards
         try:
             code = _run_step(i, step, values, work_dir)
         except BaseException:
             _event(e="end", i=i, status="stopped", seconds=round(time.time() - t0, 1))
             raise
+        finally:
+            sys.stdout = outer
+            step_text[i] = buf.getvalue()[-20000:]
         _event(e="end", i=i, status="ok" if code == 0 else "failed", seconds=round(time.time() - t0, 1))
         return code
 
@@ -460,21 +480,35 @@ def cmd_run(a: argparse.Namespace, rec: dict) -> int:
         finally:
             sys.stdout = real_out
 
+    from . import health, history
+    warns: dict[int, str] = {}
+    for st in result.steps:
+        st.warn = health.assess(st.status, st.files, step_text.get(st.index, ""))
+        if st.warn:
+            warns[st.index] = st.warn
     mark = {"ok": "✅", "failed": "💥", "skipped": "⏭️ ", "stopped": "⏹️ "}
     worked = sum(1 for s in result.steps if s.status == "ok")
     print("\n" + "━" * 60)
     head = {"ok": "✅ Done", "failed": "💥 Stopped", "stopped": "⏹️  Stopped by you"}[result.status]
+    if result.status == "ok" and warns:
+        head = "⚠️  Done, but a step looked empty"
     print(f"{head}: {worked} of {len(result.steps)} step(s) worked ({result.seconds:.1f}s)")
     for s in result.steps:
         shown = ", ".join(Path(f).name for f in s.files[:3]) + (" …" if len(s.files) > 3 else "")
         extra = f"  → {shown}" if shown else ""
         why = f"  ({s.note})" if s.note and s.status != "ok" else ""
+        if s.warn:
+            why = f"  ⚠️ looked empty: {s.warn}"
         took = f"  {s.seconds:.1f}s" if s.status != "skipped" else ""
         print(f"  {s.index} {mark[s.status]} {s.app}{took}{extra}{why}")
     print(f"📁 {work}")
     _event(e="done", status=result.status, seconds=round(result.seconds, 1), work=str(work),
            steps=[{"i": s.index, "app": s.app, "status": s.status, "seconds": round(s.seconds or 0, 1),
-                   "files": s.files, "note": s.note or ""} for s in result.steps])
+                   "files": s.files, "note": s.note or "", "warn": s.warn} for s in result.steps])
+    try:
+        history.write_run(work, chain.name, params, result, warns)
+    except OSError:
+        pass
     try:
         from . import report
         report.write(chain.name, params, result, work)
@@ -483,7 +517,10 @@ def cmd_run(a: argparse.Namespace, rec: dict) -> int:
         pass
     if auto:
         _prune(work)
-    store.update_chain(rec["id"], last_run=time.time(), last_status=result.status, last_work=str(work))
+    store.update_chain(rec["id"], last_run=time.time(), last_status=result.status, last_work=str(work),
+                       last_warn=sorted(warns.values()))
+    if auto and result.status == "ok":
+        _say_what_changed(chain.name, work)
     return {"ok": 0, "failed": 1, "stopped": 130}[result.status]
 
 
@@ -612,6 +649,52 @@ def cmd_import(a: argparse.Namespace) -> int:
     return _save_chain(c, a.replace, check_apps=False)
 
 
+def _say_what_changed(chain_name: str, work: Path) -> None:
+    """After a run: one line on how it differs from the run before."""
+    from . import history
+    runs = [r for r in history.list_runs(chain_name) if r.status in ("ok", "?")]
+    mine = [r for r in runs if r.path == work]
+    others = [r for r in runs if r.path != work and r.name < work.name]
+    if not mine or not others:
+        return
+    add, rem = history.summary(history.diff(others[0].path, work))
+    if add or rem:
+        print(f"🔁 Since the last run: {add} new, {rem} gone.  See it: s2g chain diff {chain_name!r}")
+    else:
+        print("🔁 Same results as the last run.")
+
+
+def cmd_history(rec: dict) -> int:
+    from . import history
+    runs = history.list_runs(rec["name"])
+    if not runs:
+        print(f"No runs of {rec['name']!r} yet. Run it with: s2g run-chain {rec['name']!r}")
+        return 0
+    print(f"{rec.get('icon') or '🔗'} {rec['name']}: {len(runs)} run(s), newest first\n")
+    for r in runs:
+        p = ", ".join(f"{k}={v}" for k, v in r.params.items())
+        print(f"  {r.name}  {r.label:<28} {r.seconds:>6.1f}s  {p}")
+        for w in r.warns:
+            print(f"      ⚠️ looked empty: {w}")
+    print(f"\nWhat changed between two: s2g chain diff {rec['name']!r} [--from RUN] [--to RUN]")
+    return 0
+
+
+def cmd_diff(a: argparse.Namespace, rec: dict) -> int:
+    from . import history
+    runs = history.list_runs(rec["name"])
+    old = history.pick(runs, a.run_from or "prev")
+    new = history.pick(runs, a.run_to or "last")
+    if len(runs) < 2 and not (a.run_from and a.run_to):
+        print(f"❌ Need at least two runs of {rec['name']!r} to compare. See them with: s2g chain history {rec['name']!r}")
+        return 2
+    if not old or not new:
+        print("❌ Couldn't find those runs. See them with: s2g chain history " + repr(rec["name"]))
+        return 2
+    print(history.format_diff(history.diff(old.path, new.path), old.label, new.label))
+    return 0
+
+
 def cmd_chain(a: argparse.Namespace) -> int:
     from .gui import store
     action = "run" if a.cmd == "run-chain" else a.action
@@ -628,6 +711,10 @@ def cmd_chain(a: argparse.Namespace) -> int:
         return cmd_show(rec)
     if action == "export":
         return cmd_export(rec, a.file)
+    if action == "history":
+        return cmd_history(rec)
+    if action == "diff":
+        return cmd_diff(a, rec)
     if action == "rm":
         store.remove_chain(rec["id"])
         print(f"🗑️  Removed chain {rec['name']!r}. Its saved apps are untouched.")
@@ -729,4 +816,43 @@ def cmd_app(a: argparse.Namespace) -> int:
         print(f"Nothing to do: {app['name']} has no saved {', '.join(a.fields)}. See what it has: s2g app show {app['name']}")
         return 0
     print(f"🧹 Cleared {', '.join(gone)} on {app['name']}. Its other saved values are untouched.")
+    return 0
+
+
+def cmd_scope(a: argparse.Namespace) -> int:
+    from . import scope
+    rules = scope.load()
+    if a.action == "list":
+        if not rules:
+            print("Scope is empty, so chains run against anything you type.\n"
+                  "To only allow certain targets: s2g scope add example.com 10.0.0.0/24")
+            return 0
+        print("Allowed targets (a domain covers its subdomains):")
+        for r in rules:
+            print(f"  {r}")
+        return 0
+    if a.action == "clear":
+        scope.save([])
+        print("Scope cleared. Chains run against anything you type again.")
+        return 0
+    if not a.items:
+        print("❌ Give at least one domain, IP or CIDR range.")
+        return 2
+    if a.action == "check":
+        bad = 0
+        for it in a.items:
+            ok = scope.allowed(it, rules)
+            bad += not ok
+            print(f"  {'✅ in scope' if ok else '❌ OUT of scope'}  {it}")
+        return 1 if bad else 0
+    items = [scope.normalise(i) for i in a.items]
+    if not all(items):
+        print("❌ Those must be domains, IPs or CIDR ranges: " + ", ".join(i for i, n in zip(a.items, items) if not n))
+        return 2
+    if a.action == "add":
+        scope.save(rules + items)
+        print("✅ Added: " + ", ".join(items) + "\n   Chains now refuse targets outside the list.")
+    else:
+        scope.save([r for r in rules if r not in items])
+        print("🗑️  Removed: " + ", ".join(items))
     return 0

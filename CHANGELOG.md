@@ -3,6 +3,13 @@
 What's new in each version. The section for a version becomes its GitHub Release notes,
 and that's what S2G shows people in **🔄 Check for updates**, so write it for users.
 
+## 1.14.0
+
+- ⚠️ **"Done" no longer lies.** If a step finishes without an error but found nothing (nmap says `0 hosts up`, a converter passed on 0 hosts, an output file is empty), S2G marks the step with a warning, says so in the final line and the report, and puts a warning on the chain's Home card. The exit code stays 0, so your automations don't break.
+- 🔁 **Run history and compare.** Every run now remembers how it went. `s2g chain history NAME` lists past runs, and `s2g chain diff NAME` shows what changed since last time: new hosts and subdomains, things that went away, per file. After each run S2G tells you in one line whether the results moved. The chain window has a new **Changes** tab that does the same, and lets you pick which earlier run to compare against.
+- 🧭 **Scope guard (optional).** `s2g scope add example.com 10.0.0.0/24` lists the targets you are allowed to test. Once the list has something in it, a chain refuses to start against a target outside it, and says how to add it if you meant it. A domain covers its subdomains. Leave the list empty and nothing changes. `s2g scope list | check | rm | clear`.
+- Two runs started in the same second (a trigger, a script) now each get their own folder.
+
 ## 1.13.0
 
 - 🎛️ **A sharper, calmer look.** S2G's own buttons, sidebar, cards and status marks now use one set of clean line icons (Lucide, ISC licence, bundled, works offline) that change colour with the theme, instead of emoji. The emoji you picked for your own apps and chains stay exactly as you chose them.

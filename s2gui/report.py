@@ -41,7 +41,7 @@ def build(chain_name: str, params: dict, result, work: Path, when: Optional[floa
             n, first = _peek(p)
             files.append({"name": p.name, "lines": n, "preview": first})
         steps.append({"index": s.index, "app": s.app, "status": s.status, "seconds": round(s.seconds, 1),
-                      "note": s.note, "files": files})
+                      "note": s.note, "warn": getattr(s, "warn", ""), "files": files})
     return {"chain": chain_name, "status": result.status, "seconds": round(result.seconds, 1),
             "when": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(when)),
             "params": dict(params), "work": str(work), "steps": steps}
@@ -59,6 +59,8 @@ def markdown(d: dict) -> str:
                    + (f" ({s['seconds']}s)" if s["status"] != "skipped" else ""))
         if s["note"] and s["status"] != "ok":
             out.append(f"_{s['note']}_")
+        if s.get("warn"):
+            out.append(f"**Looked empty:** {s['warn']}.")
         for f in s["files"]:
             n = f" ({f['lines']} lines)" if f["lines"] is not None else ""
             out.append(f"- `{f['name']}`{n}")
@@ -81,6 +83,8 @@ def page(d: dict) -> str:
                 files += f"<pre>{e(chr(10).join(f['preview']) + more)}</pre>"
             files += "</div>"
         note = f"<div class=m>{e(s['note'])}</div>" if s["note"] and s["status"] != "ok" else ""
+        if s.get("warn"):
+            note += f"<div class=w>&#9888; Looked empty: {e(s['warn'])}</div>"
         took = f" <span class=m>{s['seconds']}s</span>" if s["status"] != "skipped" else ""
         rows.append(f"<section class='step {e(s['status'])}'><h3>{s['index']}. {e(s['app'])} "
                     f"<span class=chip>{ICON.get(s['status'], '')} {e(s['status'])}</span>{took}</h3>{note}{files}</section>")
@@ -92,7 +96,7 @@ h1{{margin:0 0 4px}} .m{{color:#8b949e;font-size:13px}} code,pre{{font-family:ui
 code{{background:#161b22;padding:1px 6px;border-radius:5px}} pre{{background:#010409;border:1px solid #30363d;
 border-radius:8px;padding:10px;overflow:auto;font-size:13px}}
 .step{{border:1px solid #30363d;border-radius:10px;padding:10px 16px;margin:12px 0;background:#161b22}}
-.step.failed{{border-color:#f85149}} .step.ok{{border-color:#238636}} h3{{margin:6px 0}}
+.w{{color:#d29922;margin:4px 0}} .step.failed{{border-color:#f85149}} .step.ok{{border-color:#238636}} h3{{margin:6px 0}}
 .chip{{font-size:12px;border:1px solid #30363d;border-radius:99px;padding:1px 8px;margin-left:6px}}
 </style><h1>{e(d['chain'])}</h1>
 <div class=m>{ICON.get(d['status'], '')} {e(d['status'])} in {d['seconds']}s &middot; {e(d['when'])}</div>

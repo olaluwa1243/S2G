@@ -154,6 +154,7 @@ class StepResult:
     seconds: float = 0.0
     files: list[str] = field(default_factory=list)   # result files this step left in the work folder
     note: str = ""
+    warn: str = ""         # the step worked but looked empty, in plain words
 
 
 @dataclass

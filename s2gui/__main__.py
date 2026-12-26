@@ -653,6 +653,9 @@ def _main() -> None:
     elif a.cmd == "recipe":
         from . import chain_cli
         sys.exit(chain_cli.cmd_recipe(a))
+    elif a.cmd == "scope":
+        from . import chain_cli
+        sys.exit(chain_cli.cmd_scope(a))
     elif a.cmd in ("serve", "n8n"):
         from . import n8n_cli
         sys.exit(n8n_cli.cmd_n8n(a))
